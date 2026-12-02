@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from .checks import redact, run_all_checks
+from .checks.provenance import check_unknown_skill_publisher
 from .models import AcceptedException, Finding, Platform, ScanResult, Severity
 from .platforms import PLATFORMS, detect_platforms, get_all_patterns
 
@@ -201,6 +202,7 @@ def scan_file(
     today: date | None = None,
     exceptions: list[AcceptedException] | None = None,
     inline_ignores: bool = True,
+    allowed_skill_publishers: set[str] | None = None,
 ) -> list[Finding]:
     """Scan a single file for agent config security issues.
 
@@ -219,6 +221,8 @@ def scan_file(
         return []
 
     findings = run_all_checks(path, content)
+    if allowed_skill_publishers:
+        findings.extend(check_unknown_skill_publisher(path, content, allowed_skill_publishers))
     if truncated:
         findings.append(Finding(
             path=path,
@@ -282,6 +286,7 @@ def scan_directory(
     changed_files: list[Path] | None = None,
     governed: bool = False,
     today: date | None = None,
+    allowed_skill_publishers: set[str] | None = None,
 ) -> ScanResult:
     """Scan a directory for agent config security issues across platforms.
 
@@ -346,7 +351,13 @@ def scan_directory(
     for fpath in sorted(files_to_scan):
         if fpath.is_file():
             inline: list[AcceptedException] = []
-            findings = scan_file(fpath, governed=governed, today=as_of, exceptions=inline)
+            findings = scan_file(
+                fpath,
+                governed=governed,
+                today=as_of,
+                exceptions=inline,
+                allowed_skill_publishers=allowed_skill_publishers,
+            )
             for exc in inline:
                 exceptions.append(replace(exc, path=fpath.relative_to(target).as_posix()))
             for f in findings:

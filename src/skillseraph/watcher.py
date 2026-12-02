@@ -35,6 +35,7 @@ def watch_and_scan(
     fail_on: str = "high",
     quiet: bool = False,
     correlate: bool = True,
+    allowed_skill_publishers: set[str] | None = None,
 ) -> None:
     """Poll for filesystem changes and re-scan when agent config files change.
 
@@ -67,6 +68,7 @@ def watch_and_scan(
                     platforms=platforms,
                     include_deps=include_deps,
                     governed=fail_on != "none",
+                    allowed_skill_publishers=allowed_skill_publishers,
                 )
                 if correlate:
                     result = run_correlate(result)

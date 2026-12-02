@@ -36,8 +36,6 @@ Domain J (config & automation).
   next release, which also moves `v0` past the June `v0.2.0` commit. Decide
   whether the GHCR image is public, then point the Kubernetes examples at it.
   The Dockerfile build order is fixed.
-- **Provenance / signature checks** — flag skills and rules lacking a trusted
-  source or signature; optional allowlist of trusted publishers.
 
 ## Medium
 
@@ -76,6 +74,7 @@ Domain J (config & automation).
 - ~~Change-only `audit-local` (`--since`)~~
 - ~~Rule test command (`rules-test`)~~
 - ~~Hidden Unicode (tag characters, bidi controls, zero-width, Cyrillic homoglyphs)~~
+- ~~Provenance pins for remote skills and rules, plus `--allow-skill-publisher`~~
 
 ---
 
