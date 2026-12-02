@@ -72,7 +72,7 @@ It reads these files and no others:
 |--------|-------|-------|
 | VS Code, Cursor, Windsurf | `~/Library/Application Support/<App>/User/` settings, tasks, keybindings, snippets | `~/.config/<App>/User/` (same files) |
 | Installed IDE extensions | `~/.vscode`, `~/.cursor`, `~/.windsurf` `extensions/*/package.json` | same |
-| Cursor agent | `~/.cursor/mcp.json`, `hooks.json`, `cli-config.json`, `argv.json` | same |
+| Cursor agent | `~/.cursor/mcp.json`, `hooks.json`, `cli-config.json`, `argv.json`, `skills/` | same |
 | Codex | `~/.codex/config.toml`, `~/.codex/hooks.json`, `~/.codex/rules/`, `~/.codex/skills/` | same |
 | Claude Code | `~/.claude/settings.json`, `settings.local.json`, `CLAUDE.md` | same |
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/.config/Claude/claude_desktop_config.json` |
@@ -102,6 +102,12 @@ To flag extensions from publishers you do not trust:
 
 ```bash
 skillseraph audit-local --allow-extension-publisher microsoft --allow-extension-publisher ms-python
+```
+
+To flag skills from publishers you do not trust (`--fail-on any` includes the info-level result):
+
+```bash
+skillseraph . --allow-skill-publisher trusted-org --fail-on any
 ```
 
 For an incident, keep the report with the time it was taken:

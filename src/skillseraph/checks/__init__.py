@@ -109,6 +109,7 @@ def run_all_checks(path: Path, content: str, line_offset: int = 0) -> list[Findi
     from .monitoring_bypass import check_monitoring_bypass
     from .permission_bypass import check_permission_bypass
     from .persistence import check_persistence
+    from .provenance import check_provenance
     from .runtime_bypass import check_runtime_bypass
     from .runtime_escape import check_runtime_escape
     from .skill_invocation import check_skill_invocation
@@ -141,6 +142,7 @@ def run_all_checks(path: Path, content: str, line_offset: int = 0) -> list[Findi
         check_lifecycle,
         check_jetbrains,
         check_supply_chain_trust,
+        check_provenance,
         check_runtime_escape,
         check_approver_manipulation,
         check_monitoring_bypass,

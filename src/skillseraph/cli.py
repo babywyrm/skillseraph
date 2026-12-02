@@ -64,6 +64,7 @@ class _Command(click.Command):
 @click.option("--min-confidence", type=click.Choice(["low", "medium", "high"]), default="low", help="Suppress findings below this confidence level")
 @click.option("--home", type=click.Path(exists=True, file_okay=False), help="Home directory to audit with the audit-local target")
 @click.option("--allow-extension-publisher", multiple=True, help="Trusted extension publisher for audit-local; unlisted publishers are flagged (repeatable)")
+@click.option("--allow-skill-publisher", multiple=True, help="Trusted skill publisher; unlisted publishers are flagged (repeatable)")
 @click.option("--output", type=click.Path(), help="Output directory for the demo-fixture target")
 @click.option("--force", is_flag=True, help="Allow demo-fixture to replace an earlier demo fixture in --output")
 @click.option("--baseline", type=click.Path(), help="Suppress findings recorded in this baseline file")
@@ -89,6 +90,7 @@ def main(
     min_confidence: str,
     home: str | None,
     allow_extension_publisher: tuple[str, ...],
+    allow_skill_publisher: tuple[str, ...],
     output: str | None,
     force: bool,
     baseline: str | None,
@@ -169,6 +171,7 @@ def main(
         watch_and_scan(
             target_path, platforms=platforms, include_deps=include_deps,
             fail_on=fail_on, quiet=quiet, correlate=correlate,
+            allowed_skill_publishers=set(allow_skill_publisher),
         )
         return
 
@@ -187,11 +190,13 @@ def main(
             changed = [Path(ln.strip()) for ln in sys.stdin if ln.strip()]
 
     governed = fail_on != "none"
+    skill_publishers = set(allow_skill_publisher)
     if audit_local:
         from .local_audit import audit_local_ide_configs
         result = audit_local_ide_configs(
             home=target_path,
             allowed_publishers=set(allow_extension_publisher),
+            allowed_skill_publishers=skill_publishers,
             governed=governed,
         )
     else:
@@ -201,6 +206,7 @@ def main(
             include_deps=include_deps,
             changed_files=changed,
             governed=governed,
+            allowed_skill_publishers=skill_publishers,
         )
 
     if correlate:

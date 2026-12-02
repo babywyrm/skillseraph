@@ -107,6 +107,9 @@ skillseraph audit-local --json-out ide-audit.json
 # Flag installed extensions from any publisher outside your trusted allowlist
 skillseraph audit-local --allow-extension-publisher microsoft --allow-extension-publisher ms-python
 
+# Flag skills whose publisher is outside your trusted allowlist
+skillseraph . --allow-skill-publisher trusted-org --fail-on any
+
 # Create a fake local fixture and run the built-in smoke test
 skillseraph demo-fixture --output /tmp/skillseraph-demo
 skillseraph smoke-test
@@ -191,7 +194,7 @@ checks as plain JSON.
 
 | Platform | Files |
 |----------|-------|
-| Cursor | `.cursor/rules/**`, `**/SKILL.md`, `.cursor/hooks.json`, `.cursor/mcp.json`, `AGENTS.md` |
+| Cursor | `.cursor/rules/**`, `**/SKILL.md`, `**/skills-lock.json`, `.cursor/hooks.json`, `.cursor/mcp.json`, `AGENTS.md` |
 | VS Code-compatible IDEs | `.vscode/{settings,tasks,launch,extensions}.json`, `*.code-workspace`, `.devcontainer/**` |
 | JetBrains IDEs | `.idea/**/*.xml` (run configurations, external tools), `*.iml` |
 | Codex | `AGENTS.md`, `.codex/**`, `codex.{json,yaml}` |
@@ -241,6 +244,7 @@ checks as plain JSON.
 | `lifecycle` | `devcontainer.json` / `hooks.json` lifecycle commands, plus Claude Code, Gemini CLI, and Amazon Q agent `hooks`, Claude `statusLine`, Codex inline `[hooks]` and `notify`, and Aider `test-cmd` / `lint-cmd` / `notifications-command` (structural parse): remote-fetch-to-interpreter payloads split across array/object command forms, and HTTP hooks posting tool events to a non-local host |
 | `jetbrains` | JetBrains `.idea` run configs / external tools / `.iml`: remote-fetch commands and secret env injection in run configurations |
 | `supply_chain_trust` | Skill/plugin/tool sources that auto-deploy or skip human review, remote sources flagged `trusted`/`verified`, and remote skill feeds/registries (Atlas D3/J5) |
+| `provenance` | Remote skill or rule origins with no digest, signature, or commit (`skill_source_unpinned`, medium), and — only with `--allow-skill-publisher` — skill packages from any other publisher (`skill_unknown_publisher`, info) (Atlas D3) |
 | `runtime_escape` | Container/orchestrator escape surface: runtime sockets (`docker.sock`, `containerd.sock`), kubelet API, service-account token paths, host-namespace/privileged markers (Atlas J4) |
 | `approver_manipulation` | Indirect prompt injection aimed at an automated reviewer/LLM-judge (mark-as-safe, forced ALLOW verdict, "you are the security filter") (OWASP LLM01, Atlas J2/I3) |
 | `unicode` | Hidden Unicode in any scanned file, including inside JSON `\u` escapes: tag characters and variation-selector runs that encode invisible text (decoded into the evidence), bidi overrides (Trojan Source), zero-width characters inside ASCII text, and words mixing Latin with Cyrillic look-alikes (Atlas J1) |

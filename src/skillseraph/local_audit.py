@@ -36,6 +36,7 @@ LOCAL_IDE_FILES: dict[Platform, tuple[str, ...]] = {
         ".cursor/hooks.json",
         ".cursor/cli-config.json",
         ".cursor/argv.json",
+        ".cursor/skills",
     ),
     Platform.CODEX: (
         ".codex/config.toml",
@@ -128,6 +129,7 @@ def _iter_existing_files(root: Path) -> list[Path]:
 def audit_local_ide_configs(
     home: Path | None = None,
     allowed_publishers: set[str] | None = None,
+    allowed_skill_publishers: set[str] | None = None,
     governed: bool = False,
 ) -> ScanResult:
     """Audit user-level IDE configuration files on the local machine.
@@ -137,7 +139,9 @@ def audit_local_ide_configs(
     and returns findings without collecting unrelated workstation state.
 
     When *allowed_publishers* is provided, installed extension manifests are
-    additionally checked against that trusted-publisher allowlist.
+    additionally checked against that trusted-publisher allowlist. When
+    *allowed_skill_publishers* is provided, skill packages are checked the
+    same way.
     """
     from .checks.extensions import check_unknown_publisher
 
@@ -155,7 +159,12 @@ def audit_local_ide_configs(
                 scanned_paths.append(path)
                 platform_seen = True
                 inline: list[AcceptedException] = []
-                for finding in scan_file(path, governed=governed, exceptions=inline):
+                for finding in scan_file(
+                    path,
+                    governed=governed,
+                    exceptions=inline,
+                    allowed_skill_publishers=allowed_skill_publishers,
+                ):
                     finding.platform = platform
                     findings.append(finding)
                 exceptions.extend(

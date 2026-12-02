@@ -220,6 +220,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Skill and rule provenance.** A remote origin in a `SKILL.md`, rule, or
+  `skills-lock.json` with no digest, signature, or commit is
+  `skill_source_unpinned` (medium). Local files with no remote origin stay
+  quiet. `--allow-skill-publisher` (repeatable) flags any other skill
+  publisher as `skill_unknown_publisher` (info). `audit-local` now reads
+  `~/.cursor/skills`.
 - **Hidden Unicode detection.** The old `invisible_unicode` rule only
   matched escaped `\u200b` text, so real invisible characters passed. A new
   `unicode` check reads the decoded text, including strings behind JSON

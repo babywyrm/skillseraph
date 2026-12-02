@@ -17,6 +17,7 @@ PLATFORMS: dict[Platform, PlatformSpec] = {
             ".cursor/cli.json",
             ".cursor/automations/**",
             "**/SKILL.md",
+            "**/skills-lock.json",
             "AGENTS.md",
             "AGENTS.override.md",
         ],
