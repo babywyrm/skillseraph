@@ -220,6 +220,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Versioned rule packs.** `--rules FILE` or `--rules DIR` runs extra YAML
+  rules with the packaged set. A pack needs `name` and a
+  `MAJOR.MINOR.PATCH` version, and it has to pass the same `rules-test`
+  bar (fields, examples, speed, no id clash with a packaged rule). A
+  directory loads the YAML files in that directory.
+  `packs/scanner-evasion.yaml` (`scanner-evasion` 1.0.0) flags instructions
+  to disable skillseraph or to plant a `.skillseraphignore`.
 - **Skill and rule provenance.** A remote origin in a `SKILL.md`, rule, or
   `skills-lock.json` with no digest, signature, or commit is
   `skill_source_unpinned` (medium). Local files with no remote origin stay

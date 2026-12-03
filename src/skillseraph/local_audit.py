@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .models import AcceptedException, Finding, Platform, ScanResult
+from .rules_engine import Rule
 from .scanner import read_capped, scan_file
 
 LOCAL_IDE_FILES: dict[Platform, tuple[str, ...]] = {
@@ -131,6 +132,7 @@ def audit_local_ide_configs(
     allowed_publishers: set[str] | None = None,
     allowed_skill_publishers: set[str] | None = None,
     governed: bool = False,
+    extra_rules: list[Rule] | None = None,
 ) -> ScanResult:
     """Audit user-level IDE configuration files on the local machine.
 
@@ -164,6 +166,7 @@ def audit_local_ide_configs(
                     governed=governed,
                     exceptions=inline,
                     allowed_skill_publishers=allowed_skill_publishers,
+                    extra_rules=extra_rules,
                 ):
                     finding.platform = platform
                     findings.append(finding)

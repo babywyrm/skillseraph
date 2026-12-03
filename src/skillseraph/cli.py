@@ -65,6 +65,7 @@ class _Command(click.Command):
 @click.option("--home", type=click.Path(exists=True, file_okay=False), help="Home directory to audit with the audit-local target")
 @click.option("--allow-extension-publisher", multiple=True, help="Trusted extension publisher for audit-local; unlisted publishers are flagged (repeatable)")
 @click.option("--allow-skill-publisher", multiple=True, help="Trusted skill publisher; unlisted publishers are flagged (repeatable)")
+@click.option("--rules", multiple=True, type=click.Path(exists=True), help="Versioned rule pack to run with the packaged rules (YAML file or directory, repeatable)")
 @click.option("--output", type=click.Path(), help="Output directory for the demo-fixture target")
 @click.option("--force", is_flag=True, help="Allow demo-fixture to replace an earlier demo fixture in --output")
 @click.option("--baseline", type=click.Path(), help="Suppress findings recorded in this baseline file")
@@ -91,6 +92,7 @@ def main(
     home: str | None,
     allow_extension_publisher: tuple[str, ...],
     allow_skill_publisher: tuple[str, ...],
+    rules: tuple[str, ...],
     output: str | None,
     force: bool,
     baseline: str | None,
@@ -156,6 +158,15 @@ def main(
     if not audit_local and not target_path.exists():
         raise ScanError(f"Target does not exist: {target}")
 
+    from .rules_engine import Rule, RuleFileError, load_packs
+
+    extra_rules: list[Rule] = []
+    if rules:
+        try:
+            extra_rules = load_packs([Path(item) for item in rules])
+        except RuleFileError as exc:
+            raise ScanError(str(exc)) from exc
+
     # Watch mode: enter the polling loop and never return (until Ctrl-C or fail).
     if watch:
         from .watcher import watch_and_scan
@@ -172,6 +183,7 @@ def main(
             target_path, platforms=platforms, include_deps=include_deps,
             fail_on=fail_on, quiet=quiet, correlate=correlate,
             allowed_skill_publishers=set(allow_skill_publisher),
+            extra_rules=extra_rules,
         )
         return
 
@@ -198,6 +210,7 @@ def main(
             allowed_publishers=set(allow_extension_publisher),
             allowed_skill_publishers=skill_publishers,
             governed=governed,
+            extra_rules=extra_rules,
         )
     else:
         result = scan_directory(
@@ -207,6 +220,7 @@ def main(
             changed_files=changed,
             governed=governed,
             allowed_skill_publishers=skill_publishers,
+            extra_rules=extra_rules,
         )
 
     if correlate:

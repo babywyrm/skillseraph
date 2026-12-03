@@ -19,7 +19,7 @@ Domain J (config & automation).
 | Demo / smoke-test flows | **Done** — `demo-fixture` + `smoke-test` |
 | Output (console / JSON / SARIF) | **Strong** — JSON includes confidence |
 | CI integration (Action + workflow + PR diff mode) | **Strong** |
-| Distribution (PyPI, container image, installer) | **Thin** — `install.sh` and git installs work; the v0.2.0 PyPI upload failed at OIDC (no trusted publisher); the image builds and is tested in CI, but GHCR visibility is undecided |
+| Distribution (PyPI, container image, installer) | **Thin** — `install.sh` and git installs work; GHCR `latest` is publicly pullable and the Kubernetes examples use it; PyPI still needs a trusted publisher, so `v0` is the June `v0.2.0` commit |
 | Kubernetes gating | **Strong** — init-container + admission webhook (opt-in) |
 | Policy generation (nullfield) | **Done** |
 | Atlas Domain J coverage | **Strong** — J1–J8 done |
@@ -32,15 +32,10 @@ Domain J (config & automation).
 
 ## Near-term
 
-- **Repair distribution.** Register the PyPI trusted publisher and cut the
-  next release, which also moves `v0` past the June `v0.2.0` commit. Decide
-  whether the GHCR image is public, then point the Kubernetes examples at it.
-  The Dockerfile build order is fixed.
+- **Cut the release.** Register the PyPI trusted publisher (owner
+  `babywyrm`, repo `skillseraph`, workflow `publish.yml`, environment
+  `pypi`), then tag the release that moves `v0`.
 
-## Medium
-
-- **Rule packs** — versioned, shareable rule bundles (community + curated),
-  held to the same `examples` and `rules-test` bar as packaged rules.
 ## Horizon
 
 - **Org-wide scanning** — scan all repos in a GitHub org via the API for
@@ -75,6 +70,7 @@ Domain J (config & automation).
 - ~~Rule test command (`rules-test`)~~
 - ~~Hidden Unicode (tag characters, bidi controls, zero-width, Cyrillic homoglyphs)~~
 - ~~Provenance pins for remote skills and rules, plus `--allow-skill-publisher`~~
+- ~~Versioned rule packs (`--rules`)~~
 
 ---
 
