@@ -19,6 +19,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from .models import Platform
+from .rules_engine import Rule
 from .scanner import _matching_files, scan_directory
 
 console = Console()
@@ -36,6 +37,7 @@ def watch_and_scan(
     quiet: bool = False,
     correlate: bool = True,
     allowed_skill_publishers: set[str] | None = None,
+    extra_rules: list[Rule] | None = None,
 ) -> None:
     """Poll for filesystem changes and re-scan when agent config files change.
 
@@ -69,6 +71,7 @@ def watch_and_scan(
                     include_deps=include_deps,
                     governed=fail_on != "none",
                     allowed_skill_publishers=allowed_skill_publishers,
+                    extra_rules=extra_rules,
                 )
                 if correlate:
                     result = run_correlate(result)

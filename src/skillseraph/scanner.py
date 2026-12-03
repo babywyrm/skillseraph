@@ -15,6 +15,7 @@ from .checks import redact, run_all_checks
 from .checks.provenance import check_unknown_skill_publisher
 from .models import AcceptedException, Finding, Platform, ScanResult, Severity
 from .platforms import PLATFORMS, detect_platforms, get_all_patterns
+from .rules_engine import Rule, run_rules
 
 # ponytail: metadata must be reason, owner, until in that order. Any other
 # shape fails closed when governed=True. A real grammar can wait until a
@@ -203,6 +204,7 @@ def scan_file(
     exceptions: list[AcceptedException] | None = None,
     inline_ignores: bool = True,
     allowed_skill_publishers: set[str] | None = None,
+    extra_rules: list[Rule] | None = None,
 ) -> list[Finding]:
     """Scan a single file for agent config security issues.
 
@@ -221,6 +223,8 @@ def scan_file(
         return []
 
     findings = run_all_checks(path, content)
+    if extra_rules:
+        findings.extend(run_rules(extra_rules, path, content))
     if allowed_skill_publishers:
         findings.extend(check_unknown_skill_publisher(path, content, allowed_skill_publishers))
     if truncated:
@@ -287,6 +291,7 @@ def scan_directory(
     governed: bool = False,
     today: date | None = None,
     allowed_skill_publishers: set[str] | None = None,
+    extra_rules: list[Rule] | None = None,
 ) -> ScanResult:
     """Scan a directory for agent config security issues across platforms.
 
@@ -357,6 +362,7 @@ def scan_directory(
                 today=as_of,
                 exceptions=inline,
                 allowed_skill_publishers=allowed_skill_publishers,
+                extra_rules=extra_rules,
             )
             for exc in inline:
                 exceptions.append(replace(exc, path=fpath.relative_to(target).as_posix()))

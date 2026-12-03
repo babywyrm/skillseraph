@@ -48,6 +48,10 @@ Rules live in `src/skillseraph/rules/*.yaml`.
          no_match: ["rm -rf ./build"]
    ```
 
+   A pack adds `name` and `version` (`MAJOR.MINOR.PATCH`) and is loaded with
+   `--rules FILE` or `--rules DIR` (the YAML files in that directory).
+   A pack adds `name` and `version` (`MAJOR.MINOR.PATCH`) and is loaded with
+   `--rules FILE` or `--rules DIR` (the YAML files in that directory).
    `skillseraph rules-test FILE...` checks each rule's fields, that the
    pattern compiles, that its id does not collide with a packaged rule,
    that every example behaves, and that the pattern stays fast on one long
