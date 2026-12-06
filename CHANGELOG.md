@@ -6,6 +6,19 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`audit-org` fleet scans** — scan every repo checkout under `--parent`, or
+  shallow-clone a GitHub `--org` into `--workspace` with `gh`, and write a per-repo
+  JSON summary with `-j`.
+- **`--mcp-probe`** — after a static scan, POST `tools/list` to configured HTTP
+  MCP URLs; flags unreachable endpoints and unauthenticated tool listings. Optional
+  `--mcp-probe-cmd` delegates to an external scanner (for example mcpnuke). Set
+  `SKILLSERAPH_DVMCP=1` to run the optional `razas/dvmcp` integration test.
+- **`--extension-integrity`** — on `audit-local` (and fleet scans), compare
+  installed extension trees to a JSON digest manifest and report
+  `ext_integrity_mismatch`.
+
 ### Security
 
 - **`main` and release tags are protected.** Changes reach `main` only

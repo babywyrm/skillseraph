@@ -104,6 +104,18 @@ skillseraph . --json-out findings.json --sarif results.sarif
 # Developer self-check for local VS Code, Cursor, and Codex config
 skillseraph audit-local --json-out ide-audit.json
 
+# Fleet scan over local repo checkouts (exit 1 if any repo fails --fail-on)
+skillseraph audit-org --parent /path/to/checkouts --fail-on high -j fleet.json
+
+# Shallow-clone and scan every repo in a GitHub org (requires gh)
+skillseraph audit-org --org my-org --workspace /tmp/my-org-mirror --fail-on high
+
+# Probe HTTP MCP endpoints declared in config (lab: docker run -p 3001:3001 razas/dvmcp)
+skillseraph . --mcp-probe --fail-on medium
+
+# Compare installed extensions to a recorded digest manifest
+skillseraph audit-local --extension-integrity known-good-extensions.json --fail-on high
+
 # Flag installed extensions from any publisher outside your trusted allowlist
 skillseraph audit-local --allow-extension-publisher microsoft --allow-extension-publisher ms-python
 
