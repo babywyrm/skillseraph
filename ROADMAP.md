@@ -38,12 +38,10 @@ Domain J (config & automation).
 
 ## Horizon
 
-- **Org-wide scanning** — scan all repos in a GitHub org via the API for
-  fleet-wide exposure reporting.
-- **MCP config live cross-check** — optionally hand discovered MCP server URLs
-  to mcpnuke for an endpoint scan, bridging static config and live behavior.
-- **Extension binary diffing** — compare installed extension contents against
-  marketplace-published hashes to catch post-install tampering.
+- **Marketplace extension digests** — fetch Open VSX / Marketplace hashes
+  automatically instead of a local integrity manifest.
+- **Deeper MCP live checks** — optional mcpnuke handoff and richer
+  tool-metadata comparison beyond tools/list reachability.
 ### Shipped (previously roadmap items)
 
 - ~~Inline ignores + `.skillseraphignore`~~
@@ -71,6 +69,9 @@ Domain J (config & automation).
 - ~~Hidden Unicode (tag characters, bidi controls, zero-width, Cyrillic homoglyphs)~~
 - ~~Provenance pins for remote skills and rules, plus `--allow-skill-publisher`~~
 - ~~Versioned rule packs (`--rules`)~~
+- ~~Org-wide scanning (`audit-org`, `--org` + `gh`)~~
+- ~~MCP config live cross-check (`--mcp-probe`, `--mcp-probe-cmd`)~~
+- ~~Extension integrity manifest (`--extension-integrity`)~~
 
 ---
 
