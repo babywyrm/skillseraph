@@ -71,4 +71,4 @@ def test_org_scan_report_flags_failing_repos() -> None:
         ],
         repos_scanned=2,
     )
-    assert report.failing_repos(Severity.HIGH) == ["b"]
+    assert report.failing_repos() == ["b"]

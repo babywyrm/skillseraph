@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -65,7 +64,7 @@ def test_probe_endpoint_local_stub() -> None:
     try:
         host, port = server.server_address
         url = f"http://{host}:{port}"
-        outcome = probe_endpoint(url, timeout=3.0)
+        outcome = probe_endpoint(url, timeout=3.0, allow_private=True)
         assert outcome.reachable is True
         assert outcome.tool_count == 1
         assert outcome.unauthenticated_tools_list is True
@@ -117,20 +116,13 @@ def test_run_external_probe_invokes_command(tmp_path: Path) -> None:
     assert data["tools"] == 2
 
 
-@pytest.mark.skipif(
-    os.environ.get("SKILLSERAPH_DVMCP") != "1",
-    reason="set SKILLSERAPH_DVMCP=1 with razas/dvmcp on localhost:3001",
-)
+DVMCP_URL = os.environ.get("SKILLSERAPH_DVMCP_URL", "")
+
+
+@pytest.mark.skipif(not DVMCP_URL, reason="set SKILLSERAPH_DVMCP_URL to a running DVMCP challenge, e.g. http://127.0.0.1:9001/mcp")
 def test_probe_against_local_dvmcp() -> None:
-    proc = subprocess.run(
-        ["docker", "inspect", "razas/dvmcp"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        pytest.skip("razas/dvmcp image not present locally")
-    outcome = probe_endpoint("http://127.0.0.1:3001", timeout=10.0)
+    assert probe_endpoint(DVMCP_URL, timeout=10.0).reachable is False
+    outcome = probe_endpoint(DVMCP_URL, timeout=10.0, allow_private=True)
     assert outcome.reachable
     assert outcome.tool_count >= 1
     assert outcome.unauthenticated_tools_list

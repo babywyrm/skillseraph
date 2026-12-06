@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from .checks.extensions import extension_entries
 from .models import Finding, Platform, Severity
 from .scanner import read_capped
-
-# Only hash runtime files; manifests change on update while payload may not.
-_SKIP_DIGEST_NAMES = frozenset({"package.json", "package-lock.json", ".package-lock.json"})
 
 
 @dataclass(frozen=True)
@@ -40,19 +38,27 @@ def load_digest_manifest(text: str) -> DigestManifest:
 
 
 def digest_extension_tree(ext_dir: Path) -> str:
-    """SHA-256 over sorted relative paths and file hashes under *ext_dir*."""
+    """SHA-256 over every file and symlink under *ext_dir*, manifest included.
+
+    Each entry is length-prefixed so path and content bytes cannot shift
+    between entries. Symlinks are recorded by target and never followed;
+    other non-regular files are skipped.
+    """
+    entries: list[tuple[bytes, bytes]] = []
+    for root, dirs, files in os.walk(ext_dir):
+        for name in (*dirs, *files):
+            path = Path(root, name)
+            rel = path.relative_to(ext_dir).as_posix().encode()
+            if path.is_symlink():
+                entries.append((rel, b"L" + os.fsencode(os.readlink(path))))
+            elif path.is_file():
+                with path.open("rb") as handle:
+                    entries.append((rel, b"F" + hashlib.file_digest(handle, "sha256").digest()))
     digest = hashlib.sha256()
-    if not ext_dir.is_dir():
-        return digest.hexdigest()
-    files = sorted(
-        path
-        for path in ext_dir.rglob("*")
-        if path.is_file() and path.name not in _SKIP_DIGEST_NAMES
-    )
-    for path in files:
-        rel = path.relative_to(ext_dir).as_posix().encode()
-        digest.update(rel)
-        digest.update(path.read_bytes())
+    for rel, value in sorted(entries):
+        for part in (rel, value):
+            digest.update(len(part).to_bytes(8, "big"))
+            digest.update(part)
     return digest.hexdigest()
 
 

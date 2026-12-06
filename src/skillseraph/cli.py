@@ -22,7 +22,7 @@ from .inventory import (
     write_inventory,
 )
 from .models import Finding, Platform, ScanResult, Severity
-from .rules_engine import RuleFileError, packaged_rule_ids, verify_rule_file
+from .rules_engine import Rule, RuleFileError, packaged_rule_ids, verify_rule_file
 from .scanner import scan_directory, write_text
 
 console = Console()
@@ -67,16 +67,10 @@ class _Command(click.Command):
 @click.option("--allow-extension-publisher", multiple=True, help="Trusted extension publisher for audit-local; unlisted publishers are flagged (repeatable)")
 @click.option("--allow-skill-publisher", multiple=True, help="Trusted skill publisher; unlisted publishers are flagged (repeatable)")
 @click.option("--rules", multiple=True, type=click.Path(exists=True), help="Versioned rule pack to run with the packaged rules (YAML file or directory, repeatable)")
-@click.option("--mcp-probe", is_flag=True, help="Probe HTTP MCP endpoints declared in config (tools/list)")
-@click.option(
-    "--mcp-probe-cmd",
-    help="External probe command; use {url} for the endpoint (e.g. mcpnuke scan {url})",
-)
-@click.option(
-    "--extension-integrity",
-    type=click.Path(exists=True),
-    help="JSON digest manifest for installed extensions (audit-local and audit-org)",
-)
+@click.option("--mcp-probe", is_flag=True, help="Probe HTTP MCP endpoints declared in config (initialize + tools/list); private addresses are skipped")
+@click.option("--mcp-probe-cmd", help="External probe command run per endpoint; {url} is replaced with the endpoint (e.g. mcpnuke scan {url})")
+@click.option("--mcp-probe-allow-private", is_flag=True, help="Let --mcp-probe reach loopback, private, and link-local addresses (local labs only)")
+@click.option("--extension-integrity", type=click.Path(exists=True, dir_okay=False), help="JSON digest manifest for installed extensions (audit-local only)")
 @click.option("--parent", type=click.Path(exists=True, file_okay=False), help="Parent directory of repo checkouts for audit-org")
 @click.option("--org", help="GitHub organization to clone and scan (requires gh and --workspace)")
 @click.option("--workspace", type=click.Path(), help="Directory for org repo checkouts when using --org")
@@ -109,6 +103,7 @@ def main(
     rules: tuple[str, ...],
     mcp_probe: bool,
     mcp_probe_cmd: str | None,
+    mcp_probe_allow_private: bool,
     extension_integrity: str | None,
     parent: str | None,
     org: str | None,
@@ -181,7 +176,7 @@ def main(
     if not audit_local and not audit_org and not target_path.exists():
         raise ScanError(f"Target does not exist: {target}")
 
-    from .rules_engine import Rule, RuleFileError, load_packs
+    from .rules_engine import load_packs
 
     extra_rules: list[Rule] = []
     if rules:
@@ -190,84 +185,42 @@ def main(
         except RuleFileError as exc:
             raise ScanError(str(exc)) from exc
 
-    fail_threshold = {
-        "critical": Severity.CRITICAL,
-        "high": Severity.HIGH,
-        "medium": Severity.MEDIUM,
-        "low": Severity.LOW,
-        "any": Severity.INFO,
-        "none": Severity.INFO,
-    }[fail_on]
+    if not audit_org:
+        _reject("only audit-org takes", {"--parent": parent, "--org": org, "--workspace": workspace})
+    if not audit_local:
+        _reject("only audit-local takes", {"--extension-integrity": extension_integrity})
+    if not mcp_probe:
+        _reject("--mcp-probe is required for", {
+            "--mcp-probe-cmd": mcp_probe_cmd, "--mcp-probe-allow-private": mcp_probe_allow_private,
+        })
     probe_cmd = shlex.split(mcp_probe_cmd) if mcp_probe_cmd else None
 
     if audit_org:
-        from .org_scan import scan_org_directory, scan_org_github
-        from .scanner import write_text
-
-        ext_path = Path(extension_integrity) if extension_integrity else None
-        if org:
-            if not workspace:
-                raise ScanError("--workspace is required with --org")
-            try:
-                report = scan_org_github(
-                    org,
-                    Path(workspace),
-                    fail_on_severity=fail_threshold,
-                    include_deps=include_deps,
-                    extra_rules=extra_rules or None,
-                    mcp_probe=mcp_probe,
-                    mcp_probe_command=probe_cmd,
-                    extension_manifest=ext_path,
-                )
-            except RuntimeError as exc:
-                raise ScanError(str(exc)) from exc
-        else:
-            if not parent:
-                raise ScanError("audit-org requires --parent <directory> or --org with --workspace")
-            report = scan_org_directory(
-                Path(parent),
-                fail_on_severity=fail_threshold,
-                include_deps=include_deps,
-                extra_rules=extra_rules or None,
-                mcp_probe=mcp_probe,
-                mcp_probe_command=probe_cmd,
-                extension_manifest=ext_path,
-            )
-        if json_out:
-            write_text(Path(json_out), report.to_json())
-        if not quiet:
-            console.print()
-            console.print(
-                f"[bold]Fleet scan[/bold] — {report.repos_scanned} repo(s) under "
-                f"{escape(str(report.parent))}"
-            )
-            for entry in report.entries:
-                if entry.error:
-                    console.print(f"  [red]![/red] {escape(entry.name)}: {escape(entry.error)}")
-                elif entry.finding_count:
-                    console.print(
-                        f"  [yellow]✗[/yellow] {escape(entry.name)}: "
-                        f"{entry.finding_count} finding(s) at/above {fail_on} "
-                        f"(max {entry.max_severity.value})"
-                    )
-                else:
-                    console.print(f"  [green]✓[/green] {escape(entry.name)}")
-        if report.failing_repos(fail_threshold):
-            sys.exit(1)
-        sys.exit(0)
+        _reject("audit-org does not support", {
+            "--sarif": sarif, "--inventory": inventory, "--since": since, "--baseline": baseline,
+            "--save-baseline": save_baseline, "--generate-policy": generate_policy,
+            "--changed-only": changed_only, "--files-from": files_from, "--watch": watch,
+            "--min-confidence": min_confidence != "low", "--platform": platform, "--home": home,
+            "--allow-extension-publisher": allow_extension_publisher,
+            "--allow-skill-publisher": allow_skill_publisher,
+        })
+        sys.exit(_audit_org(
+            parent, org, workspace, fail_on=fail_on, include_deps=include_deps,
+            extra_rules=extra_rules, mcp_probe=mcp_probe, probe_cmd=probe_cmd,
+            allow_private=mcp_probe_allow_private, json_out=json_out, quiet=quiet,
+        ))
 
     # Watch mode: enter the polling loop and never return (until Ctrl-C or fail).
     if watch:
         from .watcher import watch_and_scan
 
-        unsupported = {
+        _reject("--watch does not support", {
             "audit-local": audit_local, "--baseline": baseline, "--save-baseline": save_baseline,
             "--json-out": json_out, "--sarif": sarif, "--inventory": inventory, "--since": since,
             "--generate-policy": generate_policy, "--changed-only": changed_only,
             "--files-from": files_from, "--min-confidence": min_confidence != "low",
-        }
-        if used := [name for name, value in unsupported.items() if value]:
-            raise ScanError(f"--watch does not support {', '.join(used)}")
+            "--mcp-probe": mcp_probe,
+        })
         watch_and_scan(
             target_path, platforms=platforms, include_deps=include_deps,
             fail_on=fail_on, quiet=quiet, correlate=correlate,
@@ -315,9 +268,11 @@ def main(
     if mcp_probe:
         from .mcp_probe import enrich_with_live_probes
 
-        result.findings.extend(enrich_with_live_probes(result, command=probe_cmd))
+        result.findings.extend(enrich_with_live_probes(
+            result, command=probe_cmd, allow_private=mcp_probe_allow_private,
+        ))
 
-    if extension_integrity and audit_local:
+    if extension_integrity:
         from .extension_integrity import (
             findings_from_integrity,
             load_digest_manifest,
@@ -568,17 +523,74 @@ def _write_sarif(result: ScanResult, path: Path) -> None:
     write_text(path, json.dumps(sarif_doc, indent=2))
 
 
+_FAIL_ON = {
+    "critical": Severity.CRITICAL,
+    "high": Severity.HIGH,
+    "medium": Severity.MEDIUM,
+    "low": Severity.LOW,
+    "any": Severity.INFO,
+}
+
+
 def _check_threshold(result: ScanResult, fail_on: str) -> int:
     if fail_on == "none":
         return 0
-    threshold = {
-        "critical": Severity.CRITICAL,
-        "high": Severity.HIGH,
-        "medium": Severity.MEDIUM,
-        "low": Severity.LOW,
-        "any": Severity.INFO,
-    }[fail_on]
-    for f in result.findings:
-        if f.severity.score >= threshold.score:
-            return 1
-    return 0
+    threshold = _FAIL_ON[fail_on]
+    return int(any(f.severity.score >= threshold.score for f in result.findings))
+
+
+def _reject(message: str, flags: dict[str, object]) -> None:
+    if used := [name for name, value in flags.items() if value]:
+        raise ScanError(f"{message} {', '.join(used)}")
+
+
+def _audit_org(
+    parent: str | None,
+    org: str | None,
+    workspace: str | None,
+    *,
+    fail_on: str,
+    include_deps: bool,
+    extra_rules: list[Rule],
+    mcp_probe: bool,
+    probe_cmd: list[str] | None,
+    allow_private: bool,
+    json_out: str | None,
+    quiet: bool,
+) -> int:
+    from .org_scan import clone_org_repos, scan_org_directory
+
+    if org:
+        if not workspace:
+            raise ScanError("--workspace is required with --org")
+        try:
+            root = clone_org_repos(org, Path(workspace))
+        except RuntimeError as exc:
+            raise ScanError(str(exc)) from exc
+    elif parent:
+        root = Path(parent)
+    else:
+        raise ScanError("audit-org requires --parent <directory> or --org with --workspace")
+    report = scan_org_directory(
+        root,
+        fail_on_severity=_FAIL_ON.get(fail_on, Severity.INFO),
+        include_deps=include_deps,
+        extra_rules=extra_rules or None,
+        mcp_probe=mcp_probe,
+        mcp_probe_command=probe_cmd,
+        mcp_probe_allow_private=allow_private,
+    )
+    if json_out:
+        write_text(Path(json_out), report.to_json())
+    if not quiet:
+        label = "any" if fail_on == "none" else fail_on
+        console.print(f"\n[bold]Fleet scan[/bold]: {report.repos_scanned} repo(s) under {escape(str(report.parent))}")
+        for entry in report.entries:
+            if entry.error:
+                console.print(f"  [red]![/red] {escape(entry.name)}: {escape(entry.error)}")
+            elif entry.finding_count:
+                console.print(f"  [yellow]✗[/yellow] {escape(entry.name)}: {entry.finding_count} finding(s) "
+                              f"at or above {label} (max {entry.max_severity.value})")
+            else:
+                console.print(f"  [green]✓[/green] {escape(entry.name)}")
+    return 0 if fail_on == "none" else int(bool(report.failing_repos()))
