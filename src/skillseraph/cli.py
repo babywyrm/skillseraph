@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -66,6 +67,19 @@ class _Command(click.Command):
 @click.option("--allow-extension-publisher", multiple=True, help="Trusted extension publisher for audit-local; unlisted publishers are flagged (repeatable)")
 @click.option("--allow-skill-publisher", multiple=True, help="Trusted skill publisher; unlisted publishers are flagged (repeatable)")
 @click.option("--rules", multiple=True, type=click.Path(exists=True), help="Versioned rule pack to run with the packaged rules (YAML file or directory, repeatable)")
+@click.option("--mcp-probe", is_flag=True, help="Probe HTTP MCP endpoints declared in config (tools/list)")
+@click.option(
+    "--mcp-probe-cmd",
+    help="External probe command; use {url} for the endpoint (e.g. mcpnuke scan {url})",
+)
+@click.option(
+    "--extension-integrity",
+    type=click.Path(exists=True),
+    help="JSON digest manifest for installed extensions (audit-local and audit-org)",
+)
+@click.option("--parent", type=click.Path(exists=True, file_okay=False), help="Parent directory of repo checkouts for audit-org")
+@click.option("--org", help="GitHub organization to clone and scan (requires gh and --workspace)")
+@click.option("--workspace", type=click.Path(), help="Directory for org repo checkouts when using --org")
 @click.option("--output", type=click.Path(), help="Output directory for the demo-fixture target")
 @click.option("--force", is_flag=True, help="Allow demo-fixture to replace an earlier demo fixture in --output")
 @click.option("--baseline", type=click.Path(), help="Suppress findings recorded in this baseline file")
@@ -93,6 +107,12 @@ def main(
     allow_extension_publisher: tuple[str, ...],
     allow_skill_publisher: tuple[str, ...],
     rules: tuple[str, ...],
+    mcp_probe: bool,
+    mcp_probe_cmd: str | None,
+    extension_integrity: str | None,
+    parent: str | None,
+    org: str | None,
+    workspace: str | None,
     output: str | None,
     force: bool,
     baseline: str | None,
@@ -150,12 +170,15 @@ def main(
 
     platforms = [Platform(p) for p in platform] if platform else None
     audit_local = target == "audit-local"
+    audit_org = target == "audit-org"
     if audit_local:
         target_path = Path(home).resolve() if home else Path.home().resolve()
+    elif audit_org:
+        target_path = Path(parent or workspace or ".").resolve()
     else:
         target_path = Path(target).resolve()
 
-    if not audit_local and not target_path.exists():
+    if not audit_local and not audit_org and not target_path.exists():
         raise ScanError(f"Target does not exist: {target}")
 
     from .rules_engine import Rule, RuleFileError, load_packs
@@ -166,6 +189,72 @@ def main(
             extra_rules = load_packs([Path(item) for item in rules])
         except RuleFileError as exc:
             raise ScanError(str(exc)) from exc
+
+    fail_threshold = {
+        "critical": Severity.CRITICAL,
+        "high": Severity.HIGH,
+        "medium": Severity.MEDIUM,
+        "low": Severity.LOW,
+        "any": Severity.INFO,
+        "none": Severity.INFO,
+    }[fail_on]
+    probe_cmd = shlex.split(mcp_probe_cmd) if mcp_probe_cmd else None
+
+    if audit_org:
+        from .org_scan import scan_org_directory, scan_org_github
+        from .scanner import write_text
+
+        ext_path = Path(extension_integrity) if extension_integrity else None
+        if org:
+            if not workspace:
+                raise ScanError("--workspace is required with --org")
+            try:
+                report = scan_org_github(
+                    org,
+                    Path(workspace),
+                    fail_on_severity=fail_threshold,
+                    include_deps=include_deps,
+                    extra_rules=extra_rules or None,
+                    mcp_probe=mcp_probe,
+                    mcp_probe_command=probe_cmd,
+                    extension_manifest=ext_path,
+                )
+            except RuntimeError as exc:
+                raise ScanError(str(exc)) from exc
+        else:
+            if not parent:
+                raise ScanError("audit-org requires --parent <directory> or --org with --workspace")
+            report = scan_org_directory(
+                Path(parent),
+                fail_on_severity=fail_threshold,
+                include_deps=include_deps,
+                extra_rules=extra_rules or None,
+                mcp_probe=mcp_probe,
+                mcp_probe_command=probe_cmd,
+                extension_manifest=ext_path,
+            )
+        if json_out:
+            write_text(Path(json_out), report.to_json())
+        if not quiet:
+            console.print()
+            console.print(
+                f"[bold]Fleet scan[/bold] — {report.repos_scanned} repo(s) under "
+                f"{escape(str(report.parent))}"
+            )
+            for entry in report.entries:
+                if entry.error:
+                    console.print(f"  [red]![/red] {escape(entry.name)}: {escape(entry.error)}")
+                elif entry.finding_count:
+                    console.print(
+                        f"  [yellow]✗[/yellow] {escape(entry.name)}: "
+                        f"{entry.finding_count} finding(s) at/above {fail_on} "
+                        f"(max {entry.max_severity.value})"
+                    )
+                else:
+                    console.print(f"  [green]✓[/green] {escape(entry.name)}")
+        if report.failing_repos(fail_threshold):
+            sys.exit(1)
+        sys.exit(0)
 
     # Watch mode: enter the polling loop and never return (until Ctrl-C or fail).
     if watch:
@@ -222,6 +311,26 @@ def main(
             allowed_skill_publishers=skill_publishers,
             extra_rules=extra_rules,
         )
+
+    if mcp_probe:
+        from .mcp_probe import enrich_with_live_probes
+
+        result.findings.extend(enrich_with_live_probes(result, command=probe_cmd))
+
+    if extension_integrity and audit_local:
+        from .extension_integrity import (
+            findings_from_integrity,
+            load_digest_manifest,
+            scan_installed_extension_digests,
+        )
+
+        manifest = load_digest_manifest(Path(extension_integrity).read_text())
+        for rel in (".vscode/extensions", ".cursor/extensions", ".windsurf/extensions"):
+            ext_root = target_path / rel
+            if ext_root.is_dir():
+                result.findings.extend(
+                    findings_from_integrity(scan_installed_extension_digests(ext_root, manifest)),
+                )
 
     if correlate:
         from .correlator import correlate as run_correlate
