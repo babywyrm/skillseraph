@@ -110,8 +110,13 @@ skillseraph audit-org --parent /path/to/checkouts --fail-on high -j fleet.json
 # Shallow-clone and scan every repo in a GitHub org (requires gh)
 skillseraph audit-org --org my-org --workspace /tmp/my-org-mirror --fail-on high
 
-# Probe HTTP MCP endpoints declared in config (lab: docker run -p 3001:3001 razas/dvmcp)
+# Probe public HTTP MCP endpoints declared in config (initialize + tools/list).
+# The URLs come from the scanned files, so loopback, private, and link-local
+# hosts are skipped and redirects are not followed. Credentials are never sent.
 skillseraph . --mcp-probe --fail-on medium
+
+# Local lab only: let the probe reach loopback (e.g. DVMCP on 127.0.0.1:9001)
+skillseraph . --mcp-probe --mcp-probe-allow-private --fail-on medium
 
 # Compare installed extensions to a recorded digest manifest
 skillseraph audit-local --extension-integrity known-good-extensions.json --fail-on high

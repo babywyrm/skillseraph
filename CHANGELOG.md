@@ -11,13 +11,21 @@ uses [Semantic Versioning](https://semver.org/).
 - **`audit-org` fleet scans** — scan every repo checkout under `--parent`, or
   shallow-clone a GitHub `--org` into `--workspace` with `gh`, and write a per-repo
   JSON summary with `-j`.
-- **`--mcp-probe`** — after a static scan, POST `tools/list` to configured HTTP
-  MCP URLs; flags unreachable endpoints and unauthenticated tool listings. Optional
-  `--mcp-probe-cmd` delegates to an external scanner (for example mcpnuke). Set
-  `SKILLSERAPH_DVMCP=1` to run the optional `razas/dvmcp` integration test.
-- **`--extension-integrity`** — on `audit-local` (and fleet scans), compare
-  installed extension trees to a JSON digest manifest and report
-  `ext_integrity_mismatch`.
+- **`--mcp-probe`** — after a static scan, run the MCP Streamable HTTP
+  handshake and `tools/list` against configured HTTP MCP URLs; flags
+  unreachable endpoints and endpoints that list tools without credentials.
+  The URLs come from scanned files, so loopback, private, link-local, and
+  reserved hosts are skipped unless `--mcp-probe-allow-private` is set,
+  redirects are not followed, and embedded credentials are neither sent nor
+  reported. `--mcp-probe-cmd` delegates each URL to an external scanner (for
+  example mcpnuke). Set `SKILLSERAPH_DVMCP_URL` (for example
+  `http://127.0.0.1:9001/mcp` from the DVMCP lab) to run the live test.
+- **`--extension-integrity`** — on `audit-local`, compare installed extension
+  trees, manifests included, to a JSON digest manifest and report
+  `ext_integrity_mismatch`. Symlinks are recorded, never followed.
+- Flags now fail with exit 2 in modes that ignore them: `audit-org` rejects
+  report and baseline flags, and the org, probe, and integrity flags need
+  their mode.
 
 ### Security
 
