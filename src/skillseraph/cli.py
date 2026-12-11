@@ -125,85 +125,32 @@ def main(
     if version:
         click.echo(f"skillseraph {__version__}")
         return
-
     if target == "rules-test":
-        if not rule_files:
-            raise ScanError("rules-test needs one or more rule YAML files")
         sys.exit(_rules_test(rule_files, quiet))
     if rule_files:
         raise ScanError(f"Unexpected extra arguments: {' '.join(rule_files)}")
-
-    if target == "demo-fixture":
-        from .demo import create_demo_fixture
-
-        if not output:
-            raise ScanError("demo-fixture requires --output <directory>")
-        try:
-            fixture = create_demo_fixture(Path(output), force=force)
-        except ValueError as exc:
-            raise ScanError(str(exc)) from exc
-        console.print(f"[green]Demo fixture written → {escape(str(fixture.root))}[/green]")
-        console.print(f"  Repo fixture: {escape(str(fixture.repo))}")
-        console.print(f"  Home fixture: {escape(str(fixture.home))}")
-        console.print("  Try: skillseraph <fixture>/repo --fail-on none")
-        console.print("  Try: skillseraph audit-local --home <fixture>/home --fail-on none")
+    if target in {"demo-fixture", "smoke-test"}:
+        _run_demo(target, output, force)
         return
 
-    if target == "smoke-test":
-        from .demo import run_smoke_test
-
-        try:
-            checks = run_smoke_test()
-        except RuntimeError as exc:
-            raise ScanError(str(exc)) from exc
-        console.print("[green bold]Smoke test passed[/green bold]")
-        console.print("  Checks observed: " + ", ".join(sorted(checks)))
-        return
-
-    from .baseline import apply_baseline, load_baseline
-    from .baseline import save_baseline as write_baseline
-
-    platforms = [Platform(p) for p in platform] if platform else None
-    audit_local = target == "audit-local"
-    audit_org = target == "audit-org"
-    if audit_local:
-        target_path = Path(home).resolve() if home else Path.home().resolve()
-    elif audit_org:
-        target_path = Path(parent or workspace or ".").resolve()
-    else:
-        target_path = Path(target).resolve()
-
-    if not audit_local and not audit_org and not target_path.exists():
-        raise ScanError(f"Target does not exist: {target}")
-
-    from .rules_engine import load_packs
-
-    extra_rules: list[Rule] = []
-    if rules:
-        try:
-            extra_rules = load_packs([Path(item) for item in rules])
-        except RuleFileError as exc:
-            raise ScanError(str(exc)) from exc
-
-    if not audit_org:
-        _reject("only audit-org takes", {"--parent": parent, "--org": org, "--workspace": workspace})
-    if not audit_local:
-        _reject("only audit-local takes", {"--extension-integrity": extension_integrity})
-    if not mcp_probe:
-        _reject("--mcp-probe is required for", {
-            "--mcp-probe-cmd": mcp_probe_cmd, "--mcp-probe-allow-private": mcp_probe_allow_private,
-        })
+    audit_local, audit_org = target == "audit-local", target == "audit-org"
+    target_path = _target_path(target, home, parent, workspace)
+    extra_rules = _load_rules(rules)
+    _validate_flags(audit_local, audit_org, watch, {
+        "--parent": parent, "--org": org, "--workspace": workspace,
+        "--extension-integrity": extension_integrity, "--mcp-probe": mcp_probe,
+        "--mcp-probe-cmd": mcp_probe_cmd, "--mcp-probe-allow-private": mcp_probe_allow_private,
+        "--json-out": json_out, "--sarif": sarif, "--inventory": inventory, "--since": since,
+        "--baseline": baseline, "--save-baseline": save_baseline, "--generate-policy": generate_policy,
+        "--changed-only": changed_only, "--files-from": files_from, "--watch": watch,
+        "--min-confidence": min_confidence != "low", "--platform": platform, "--home": home,
+        "--allow-extension-publisher": allow_extension_publisher,
+        "--allow-skill-publisher": allow_skill_publisher,
+    })
     probe_cmd = shlex.split(mcp_probe_cmd) if mcp_probe_cmd else None
+    platforms = [Platform(p) for p in platform] if platform else None
 
     if audit_org:
-        _reject("audit-org does not support", {
-            "--sarif": sarif, "--inventory": inventory, "--since": since, "--baseline": baseline,
-            "--save-baseline": save_baseline, "--generate-policy": generate_policy,
-            "--changed-only": changed_only, "--files-from": files_from, "--watch": watch,
-            "--min-confidence": min_confidence != "low", "--platform": platform, "--home": home,
-            "--allow-extension-publisher": allow_extension_publisher,
-            "--allow-skill-publisher": allow_skill_publisher,
-        })
         sys.exit(_audit_org(
             parent, org, workspace, fail_on=fail_on, include_deps=include_deps,
             extra_rules=extra_rules, mcp_probe=mcp_probe, probe_cmd=probe_cmd,
@@ -214,13 +161,6 @@ def main(
     if watch:
         from .watcher import watch_and_scan
 
-        _reject("--watch does not support", {
-            "audit-local": audit_local, "--baseline": baseline, "--save-baseline": save_baseline,
-            "--json-out": json_out, "--sarif": sarif, "--inventory": inventory, "--since": since,
-            "--generate-policy": generate_policy, "--changed-only": changed_only,
-            "--files-from": files_from, "--min-confidence": min_confidence != "low",
-            "--mcp-probe": mcp_probe,
-        })
         watch_and_scan(
             target_path, platforms=platforms, include_deps=include_deps,
             fail_on=fail_on, quiet=quiet, correlate=correlate,
@@ -229,49 +169,169 @@ def main(
         )
         return
 
+    snapshot = _load_snapshot(since)
+    result = _scan(
+        target_path, audit_local=audit_local, platforms=platforms, include_deps=include_deps,
+        changed=_changed_files(changed_only, files_from), governed=fail_on != "none",
+        extension_publishers=set(allow_extension_publisher),
+        skill_publishers=set(allow_skill_publisher), extra_rules=extra_rules,
+    )
+    _add_live_findings(
+        result, target_path, mcp_probe=mcp_probe, probe_cmd=probe_cmd,
+        allow_private=mcp_probe_allow_private, extension_integrity=extension_integrity,
+    )
+    if correlate:
+        from .correlator import correlate as run_correlate
+        result = run_correlate(result)
+    _filter_confidence(result, min_confidence)
+    if save_baseline:
+        sys.exit(_save_baseline(result, save_baseline, quiet))
+    result, suppressed = _apply_baseline_file(result, baseline, baseline_max_age)
+    sys.exit(_report(
+        result, fail_on=fail_on, quiet=quiet, suppressed=suppressed, json_out=json_out,
+        sarif=sarif, inventory=inventory, since=since, snapshot=snapshot,
+        generate_policy=generate_policy,
+    ))
+
+
+_ORG_ONLY = ("--parent", "--org", "--workspace")
+_PROBE_OPTIONS = ("--mcp-probe-cmd", "--mcp-probe-allow-private")
+_ORG_UNSUPPORTED = (
+    "--sarif", "--inventory", "--since", "--baseline", "--save-baseline", "--generate-policy",
+    "--changed-only", "--files-from", "--watch", "--min-confidence", "--platform", "--home",
+    "--allow-extension-publisher", "--allow-skill-publisher",
+)
+_WATCH_UNSUPPORTED = (
+    "--baseline", "--save-baseline", "--json-out", "--sarif", "--inventory", "--since",
+    "--generate-policy", "--changed-only", "--files-from", "--min-confidence", "--mcp-probe",
+)
+
+
+def _pick(flags: dict[str, object], names: tuple[str, ...]) -> dict[str, object]:
+    return {name: flags[name] for name in names}
+
+
+def _validate_flags(audit_local: bool, audit_org: bool, watch: bool, flags: dict[str, object]) -> None:
+    """Fail with exit 2 on flags the selected mode would silently ignore."""
+    if not audit_org:
+        _reject("only audit-org takes", _pick(flags, _ORG_ONLY))
+    if not audit_local:
+        _reject("only audit-local takes", _pick(flags, ("--extension-integrity",)))
+    if not flags["--mcp-probe"]:
+        _reject("--mcp-probe is required for", _pick(flags, _PROBE_OPTIONS))
+    if audit_org:
+        _reject("audit-org does not support", _pick(flags, _ORG_UNSUPPORTED))
+    elif watch:
+        _reject("--watch does not support", {"audit-local": audit_local, **_pick(flags, _WATCH_UNSUPPORTED)})
+
+
+def _run_demo(target: str, output: str | None, force: bool) -> None:
+    from .demo import create_demo_fixture, run_smoke_test
+
+    if target == "smoke-test":
+        try:
+            checks = run_smoke_test()
+        except RuntimeError as exc:
+            raise ScanError(str(exc)) from exc
+        console.print("[green bold]Smoke test passed[/green bold]")
+        console.print("  Checks observed: " + ", ".join(sorted(checks)))
+        return
+    if not output:
+        raise ScanError("demo-fixture requires --output <directory>")
     try:
-        snapshot = load_inventory(Path(since)) if since else None
+        fixture = create_demo_fixture(Path(output), force=force)
+    except ValueError as exc:
+        raise ScanError(str(exc)) from exc
+    console.print(f"[green]Demo fixture written → {escape(str(fixture.root))}[/green]")
+    console.print(f"  Repo fixture: {escape(str(fixture.repo))}")
+    console.print(f"  Home fixture: {escape(str(fixture.home))}")
+    console.print("  Try: skillseraph <fixture>/repo --fail-on none")
+    console.print("  Try: skillseraph audit-local --home <fixture>/home --fail-on none")
+
+
+def _target_path(target: str, home: str | None, parent: str | None, workspace: str | None) -> Path:
+    if target == "audit-local":
+        return Path(home).resolve() if home else Path.home().resolve()
+    if target == "audit-org":
+        return Path(parent or workspace or ".").resolve()
+    path = Path(target).resolve()
+    if not path.exists():
+        raise ScanError(f"Target does not exist: {target}")
+    return path
+
+
+def _load_rules(rules: tuple[str, ...]) -> list[Rule]:
+    from .rules_engine import load_packs
+
+    try:
+        return load_packs([Path(item) for item in rules]) if rules else []
+    except RuleFileError as exc:
+        raise ScanError(str(exc)) from exc
+
+
+def _load_snapshot(since: str | None) -> dict[str, dict[str, dict[str, object]]] | None:
+    try:
+        return load_inventory(Path(since)) if since else None
     except InventoryError as exc:
         raise ScanError(str(exc)) from exc
 
-    changed: list[Path] | None = None
-    if changed_only or files_from:
-        if files_from:
-            changed = [Path(ln.strip()) for ln in Path(files_from).read_text().splitlines() if ln.strip()]
-        elif sys.stdin.isatty():
-            raise ScanError("--changed-only reads paths from stdin; pipe them in or use --files-from")
-        else:
-            changed = [Path(ln.strip()) for ln in sys.stdin if ln.strip()]
 
-    governed = fail_on != "none"
-    skill_publishers = set(allow_skill_publisher)
+def _changed_files(changed_only: bool, files_from: str | None) -> list[Path] | None:
+    if files_from:
+        return [Path(ln.strip()) for ln in Path(files_from).read_text().splitlines() if ln.strip()]
+    if not changed_only:
+        return None
+    if sys.stdin.isatty():
+        raise ScanError("--changed-only reads paths from stdin; pipe them in or use --files-from")
+    return [Path(ln.strip()) for ln in sys.stdin if ln.strip()]
+
+
+def _scan(
+    target_path: Path,
+    *,
+    audit_local: bool,
+    platforms: list[Platform] | None,
+    include_deps: bool,
+    changed: list[Path] | None,
+    governed: bool,
+    extension_publishers: set[str],
+    skill_publishers: set[str],
+    extra_rules: list[Rule],
+) -> ScanResult:
     if audit_local:
         from .local_audit import audit_local_ide_configs
-        result = audit_local_ide_configs(
-            home=target_path,
-            allowed_publishers=set(allow_extension_publisher),
-            allowed_skill_publishers=skill_publishers,
-            governed=governed,
-            extra_rules=extra_rules,
-        )
-    else:
-        result = scan_directory(
-            target_path,
-            platforms=platforms,
-            include_deps=include_deps,
-            changed_files=changed,
-            governed=governed,
-            allowed_skill_publishers=skill_publishers,
-            extra_rules=extra_rules,
-        )
 
+        return audit_local_ide_configs(
+            home=target_path,
+            allowed_publishers=extension_publishers,
+            allowed_skill_publishers=skill_publishers,
+            governed=governed,
+            extra_rules=extra_rules,
+        )
+    return scan_directory(
+        target_path,
+        platforms=platforms,
+        include_deps=include_deps,
+        changed_files=changed,
+        governed=governed,
+        allowed_skill_publishers=skill_publishers,
+        extra_rules=extra_rules,
+    )
+
+
+def _add_live_findings(
+    result: ScanResult,
+    target_path: Path,
+    *,
+    mcp_probe: bool,
+    probe_cmd: list[str] | None,
+    allow_private: bool,
+    extension_integrity: str | None,
+) -> None:
     if mcp_probe:
         from .mcp_probe import enrich_with_live_probes
 
-        result.findings.extend(enrich_with_live_probes(
-            result, command=probe_cmd, allow_private=mcp_probe_allow_private,
-        ))
-
+        result.findings.extend(enrich_with_live_probes(result, command=probe_cmd, allow_private=allow_private))
     if extension_integrity:
         from .extension_integrity import (
             findings_from_integrity,
@@ -283,54 +343,65 @@ def main(
         for rel in (".vscode/extensions", ".cursor/extensions", ".windsurf/extensions"):
             ext_root = target_path / rel
             if ext_root.is_dir():
-                result.findings.extend(
-                    findings_from_integrity(scan_installed_extension_digests(ext_root, manifest)),
-                )
+                result.findings.extend(findings_from_integrity(scan_installed_extension_digests(ext_root, manifest)))
 
-    if correlate:
-        from .correlator import correlate as run_correlate
-        result = run_correlate(result)
 
-    if min_confidence != "low":
-        levels = {"low": 0, "medium": 1, "high": 2}
-        threshold = levels[min_confidence]
-        result.findings = [
-            f for f in result.findings
-            if levels.get(f.confidence, 2) >= threshold
-        ]
+def _filter_confidence(result: ScanResult, min_confidence: str) -> None:
+    levels = {"low": 0, "medium": 1, "high": 2}
+    threshold = levels[min_confidence]
+    if threshold:
+        result.findings = [f for f in result.findings if levels.get(f.confidence, 2) >= threshold]
 
-    if save_baseline:
-        count = write_baseline(result, Path(save_baseline))
-        if not quiet:
-            console.print(f"[green]Wrote baseline with {count} accepted finding(s) → {escape(save_baseline)}[/green]")
-        sys.exit(0)
 
-    suppressed = 0
-    if baseline:
-        from .baseline import is_baseline_expired
-        baseline_path = Path(baseline)
-        if baseline_max_age is not None and is_baseline_expired(baseline_path, baseline_max_age):
-            raise ScanError(
-                f"Baseline {baseline} is expired (older than {baseline_max_age} days "
-                "or has no creation timestamp). Re-review findings and regenerate it "
-                "with --save-baseline."
-            )
-        before = len(result.findings)
-        result = apply_baseline(result, load_baseline(baseline_path))
-        suppressed = before - len(result.findings)
+def _save_baseline(result: ScanResult, path: str, quiet: bool) -> int:
+    from .baseline import save_baseline
 
+    count = save_baseline(result, Path(path))
+    if not quiet:
+        console.print(f"[green]Wrote baseline with {count} accepted finding(s) → {escape(path)}[/green]")
+    return 0
+
+
+def _apply_baseline_file(result: ScanResult, baseline: str | None, max_age: int | None) -> tuple[ScanResult, int]:
+    """*result* minus baselined findings, and how many were suppressed."""
+    if not baseline:
+        return result, 0
+    from .baseline import apply_baseline, is_baseline_expired, load_baseline
+
+    path = Path(baseline)
+    if max_age is not None and is_baseline_expired(path, max_age):
+        raise ScanError(
+            f"Baseline {baseline} is expired (older than {max_age} days "
+            "or has no creation timestamp). Re-review findings and regenerate it "
+            "with --save-baseline."
+        )
+    before = len(result.findings)
+    result = apply_baseline(result, load_baseline(path))
+    return result, before - len(result.findings)
+
+
+def _report(
+    result: ScanResult,
+    *,
+    fail_on: str,
+    quiet: bool,
+    suppressed: int,
+    json_out: str | None,
+    sarif: str | None,
+    inventory: str | None,
+    since: str | None,
+    snapshot: dict[str, dict[str, dict[str, object]]] | None,
+    generate_policy: str | None,
+) -> int:
+    """Print and write every requested report; return the exit code."""
     if not quiet:
         _print_results(result, fail_on)
         if suppressed:
             console.print(f"  [dim]({suppressed} finding(s) suppressed by baseline)[/dim]")
         if result.exceptions:
-            console.print(
-                f"  [dim]({len(result.exceptions)} governed exception(s) honored)[/dim]"
-            )
-
+            console.print(f"  [dim]({len(result.exceptions)} governed exception(s) honored)[/dim]")
     if json_out:
         _write_json(result, Path(json_out))
-
     if sarif:
         _write_sarif(result, Path(sarif))
 
@@ -356,10 +427,12 @@ def main(
         if not quiet:
             console.print(f"  [green]NullfieldPolicy written → {escape(generate_policy)} ({count} finding(s) mapped)[/green]")
 
-    sys.exit(max(_check_threshold(result, fail_on), int(surface_grew)))
+    return max(_check_threshold(result, fail_on), int(surface_grew))
 
 
 def _rules_test(rule_files: tuple[str, ...], quiet: bool) -> int:
+    if not rule_files:
+        raise ScanError("rules-test needs one or more rule YAML files")
     owners = packaged_rule_ids()
     try:
         results = [(name, verify_rule_file(Path(name), owners)) for name in rule_files]
