@@ -24,8 +24,9 @@ uses [Semantic Versioning](https://semver.org/).
   host itself. When the command contains `{json}`, skillseraph passes a temp
   report path and imports an mcpnuke JSON report as `mcpnuke_*` findings
   (sanitized, redacted, capped at 100 per endpoint), even when the scanner
-  exits 1 for findings. External commands get five minutes per endpoint. Set `SKILLSERAPH_DVMCP_URL` (for example
-  `http://127.0.0.1:9001/mcp` from the DVMCP lab) to run the live test.
+  exits 1 for findings. External commands get five minutes per endpoint.
+  Set `SKILLSERAPH_DVMCP_URL` (for example `http://127.0.0.1:9001/mcp` from
+  the DVMCP lab) to run the live test.
 - **`--extension-integrity`** — on `audit-local`, compare installed extension
   trees, manifests included, to a JSON digest manifest and report
   `ext_integrity_mismatch`. Symlinks are recorded, never followed.
