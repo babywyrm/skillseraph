@@ -118,7 +118,8 @@ skillseraph . --mcp-probe --fail-on medium
 # Local lab only: let the probe reach loopback (e.g. DVMCP on 127.0.0.1:9001)
 skillseraph . --mcp-probe --mcp-probe-allow-private --fail-on medium
 
-# Compare installed extensions to a recorded digest manifest
+# Snapshot installed extensions once, then flag any content change later
+skillseraph audit-local --save-extension-digests known-good-extensions.json
 skillseraph audit-local --extension-integrity known-good-extensions.json --fail-on high
 
 # Flag installed extensions from any publisher outside your trusted allowlist

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,10 +13,17 @@ from .checks.extensions import extension_entries
 from .models import Finding, Platform, Severity
 from .scanner import read_capped
 
+EXTENSION_ROOTS = (".vscode/extensions", ".cursor/extensions", ".windsurf/extensions")
+
 
 @dataclass(frozen=True)
 class DigestManifest:
-    extensions: dict[str, str]
+    """Accepted tree digests per extension id; editors can hold different builds of one id."""
+
+    extensions: dict[str, frozenset[str]]
+
+    def to_json(self) -> str:
+        return json.dumps({"extensions": {k: sorted(v) for k, v in sorted(self.extensions.items())}}, indent=2) + "\n"
 
 
 @dataclass(frozen=True)
@@ -33,7 +41,11 @@ def load_digest_manifest(text: str) -> DigestManifest:
     raw = data.get("extensions", data)
     if not isinstance(raw, dict):
         raise TypeError("manifest.extensions must be an object")
-    extensions = {str(key): str(value) for key, value in raw.items() if isinstance(value, str)}
+    extensions: dict[str, frozenset[str]] = {}
+    for key, value in raw.items():
+        listed = [value] if isinstance(value, str) else value if isinstance(value, list) else []
+        if digests := frozenset(d for d in listed if isinstance(d, str)):
+            extensions[str(key)] = digests
     return DigestManifest(extensions=extensions)
 
 
@@ -62,32 +74,44 @@ def digest_extension_tree(ext_dir: Path) -> str:
     return digest.hexdigest()
 
 
-def scan_installed_extension_digests(
-    extensions_root: Path,
-    manifest: DigestManifest,
-) -> list[IntegrityMismatch]:
-    mismatches: list[IntegrityMismatch] = []
+def _installed(extensions_root: Path) -> Iterator[tuple[str, Path]]:
+    """(extension id, package.json path) for each extension under *extensions_root*."""
     if not extensions_root.is_dir():
-        return mismatches
+        return
     for manifest_path in sorted(extensions_root.glob("*/package.json")):
         try:
             content, _ = read_capped(manifest_path)
         except OSError:
             continue
-        entries = extension_entries(manifest_path, content)
-        if not entries:
-            continue
-        ext_id = entries[0][0]
+        if entries := extension_entries(manifest_path, content):
+            yield entries[0][0], manifest_path
+
+
+def snapshot_extension_digests(home: Path) -> DigestManifest:
+    """Digest every extension installed under *home*'s editor extension roots."""
+    digests: dict[str, set[str]] = {}
+    for rel in EXTENSION_ROOTS:
+        for ext_id, manifest_path in _installed(home / rel):
+            digests.setdefault(ext_id, set()).add(digest_extension_tree(manifest_path.parent))
+    return DigestManifest(extensions={k: frozenset(v) for k, v in digests.items()})
+
+
+def scan_installed_extension_digests(
+    extensions_root: Path,
+    manifest: DigestManifest,
+) -> list[IntegrityMismatch]:
+    mismatches: list[IntegrityMismatch] = []
+    for ext_id, manifest_path in _installed(extensions_root):
         expected = manifest.extensions.get(ext_id)
         if expected is None:
             continue
         actual = digest_extension_tree(manifest_path.parent)
-        if actual != expected:
+        if actual not in expected:
             mismatches.append(
                 IntegrityMismatch(
                     extension_id=ext_id,
                     path=manifest_path,
-                    expected=expected,
+                    expected=", ".join(sorted(expected)),
                     actual=actual,
                 ),
             )

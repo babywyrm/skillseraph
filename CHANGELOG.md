@@ -26,6 +26,9 @@ uses [Semantic Versioning](https://semver.org/).
 - **`--extension-integrity`** — on `audit-local`, compare installed extension
   trees, manifests included, to a JSON digest manifest and report
   `ext_integrity_mismatch`. Symlinks are recorded, never followed.
+  `--save-extension-digests` writes that manifest from the extensions
+  installed now; an id may list several digests, since editors can hold
+  different builds of one extension.
 - Flags now fail with exit 2 in modes that ignore them: `audit-org` rejects
   report and baseline flags, and the org, probe, and integrity flags need
   their mode.

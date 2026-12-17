@@ -71,6 +71,7 @@ class _Command(click.Command):
 @click.option("--mcp-probe-cmd", help="External probe command run per endpoint; {url} is replaced with the endpoint (e.g. mcpnuke scan {url})")
 @click.option("--mcp-probe-allow-private", is_flag=True, help="Let --mcp-probe reach loopback, private, and link-local addresses (local labs only)")
 @click.option("--extension-integrity", type=click.Path(exists=True, dir_okay=False), help="JSON digest manifest for installed extensions (audit-local only)")
+@click.option("--save-extension-digests", type=click.Path(dir_okay=False), help="Write a digest manifest of installed extensions for later --extension-integrity runs and exit 0 (audit-local only)")
 @click.option("--parent", type=click.Path(exists=True, file_okay=False), help="Parent directory of repo checkouts for audit-org")
 @click.option("--org", help="GitHub organization to clone and scan (requires gh and --workspace)")
 @click.option("--workspace", type=click.Path(), help="Directory for org repo checkouts when using --org")
@@ -105,6 +106,7 @@ def main(
     mcp_probe_cmd: str | None,
     mcp_probe_allow_private: bool,
     extension_integrity: str | None,
+    save_extension_digests: str | None,
     parent: str | None,
     org: str | None,
     workspace: str | None,
@@ -138,7 +140,8 @@ def main(
     extra_rules = _load_rules(rules)
     _validate_flags(audit_local, audit_org, watch, {
         "--parent": parent, "--org": org, "--workspace": workspace,
-        "--extension-integrity": extension_integrity, "--mcp-probe": mcp_probe,
+        "--extension-integrity": extension_integrity, "--save-extension-digests": save_extension_digests,
+        "--mcp-probe": mcp_probe,
         "--mcp-probe-cmd": mcp_probe_cmd, "--mcp-probe-allow-private": mcp_probe_allow_private,
         "--json-out": json_out, "--sarif": sarif, "--inventory": inventory, "--since": since,
         "--baseline": baseline, "--save-baseline": save_baseline, "--generate-policy": generate_policy,
@@ -147,6 +150,8 @@ def main(
         "--allow-extension-publisher": allow_extension_publisher,
         "--allow-skill-publisher": allow_skill_publisher,
     })
+    if save_extension_digests:
+        sys.exit(_save_extension_digests(target_path, save_extension_digests, quiet))
     probe_cmd = shlex.split(mcp_probe_cmd) if mcp_probe_cmd else None
     platforms = [Platform(p) for p in platform] if platform else None
 
@@ -216,7 +221,7 @@ def _validate_flags(audit_local: bool, audit_org: bool, watch: bool, flags: dict
     if not audit_org:
         _reject("only audit-org takes", _pick(flags, _ORG_ONLY))
     if not audit_local:
-        _reject("only audit-local takes", _pick(flags, ("--extension-integrity",)))
+        _reject("only audit-local takes", _pick(flags, ("--extension-integrity", "--save-extension-digests")))
     if not flags["--mcp-probe"]:
         _reject("--mcp-probe is required for", _pick(flags, _PROBE_OPTIONS))
     if audit_org:
@@ -334,13 +339,14 @@ def _add_live_findings(
         result.findings.extend(enrich_with_live_probes(result, command=probe_cmd, allow_private=allow_private))
     if extension_integrity:
         from .extension_integrity import (
+            EXTENSION_ROOTS,
             findings_from_integrity,
             load_digest_manifest,
             scan_installed_extension_digests,
         )
 
         manifest = load_digest_manifest(Path(extension_integrity).read_text())
-        for rel in (".vscode/extensions", ".cursor/extensions", ".windsurf/extensions"):
+        for rel in EXTENSION_ROOTS:
             ext_root = target_path / rel
             if ext_root.is_dir():
                 result.findings.extend(findings_from_integrity(scan_installed_extension_digests(ext_root, manifest)))
@@ -359,6 +365,16 @@ def _save_baseline(result: ScanResult, path: str, quiet: bool) -> int:
     count = save_baseline(result, Path(path))
     if not quiet:
         console.print(f"[green]Wrote baseline with {count} accepted finding(s) → {escape(path)}[/green]")
+    return 0
+
+
+def _save_extension_digests(home: Path, path: str, quiet: bool) -> int:
+    from .extension_integrity import snapshot_extension_digests
+
+    manifest = snapshot_extension_digests(home)
+    Path(path).write_text(manifest.to_json())
+    if not quiet:
+        console.print(f"[green]Wrote digests for {len(manifest.extensions)} extension(s) → {escape(path)}[/green]")
     return 0
 
 

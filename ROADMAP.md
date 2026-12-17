@@ -38,8 +38,10 @@ Domain J (config & automation).
 
 ## Horizon
 
-- **Marketplace extension digests** — fetch Open VSX / Marketplace hashes
-  automatically instead of a local integrity manifest.
+- **Marketplace extension digests** — check installed extensions against
+  Open VSX / Marketplace packages instead of a local snapshot
+  (`--save-extension-digests`). Needs per-file comparison and handling for
+  extensions whose id differs in meaning between registries.
 - **Deeper MCP live checks** — optional mcpnuke handoff and richer
   tool-metadata comparison beyond tools/list reachability.
 ### Shipped (previously roadmap items)
