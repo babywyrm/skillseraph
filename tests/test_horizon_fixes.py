@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -272,6 +277,101 @@ def test_probe_does_not_follow_redirects() -> None:
         outcome = probe_endpoint(start, timeout=2.0, allow_private=True)
     assert _Recorder.hits == []
     assert outcome.unauthenticated_tools_list is False
+
+
+def _resolve_as(monkeypatch: pytest.MonkeyPatch, names: dict[str, str]) -> None:
+    real = socket.getaddrinfo
+
+    def fake(host: str, port: int, *args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        if host in names:
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (names[host], int(port)))]
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+
+
+def test_probe_connects_to_the_vetted_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    _resolve_as(monkeypatch, {"rebind.test": "93.184.215.14"})
+    dialed: list[object] = []
+
+    def refuse(address: tuple[str, int], *args: object, **kwargs: object) -> socket.socket:
+        dialed.append(address[0])
+        raise OSError("refused")
+
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    outcome = probe_endpoint("http://rebind.test:8080/mcp", timeout=1.0)
+    assert outcome.reachable is False
+    assert dialed and set(dialed) == {"93.184.215.14"}
+
+
+def test_cli_probe_resolves_once_per_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _Recorder.hits = []
+    answers = iter(["93.184.215.14"])
+    real_resolve, real_dial = socket.getaddrinfo, socket.create_connection
+
+    def rebinding(host: str, port: int, *args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        if host == "rebind.test":
+            ip = next(answers, "127.0.0.1")
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, int(port)))]
+        return real_resolve(host, port, *args, **kwargs)
+
+    def loopback_only(address: tuple[str, int], *args: object, **kwargs: object) -> socket.socket:
+        if address[0] != "127.0.0.1":
+            raise OSError("refused")
+        return real_dial(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", rebinding)
+    monkeypatch.setattr(socket, "create_connection", loopback_only)
+    repo = tmp_path / "repo"
+    (repo / ".cursor").mkdir(parents=True)
+    with _serve(_Recorder) as base:
+        port = base.rsplit(":", 1)[1]
+        (repo / ".cursor/mcp.json").write_text(
+            json.dumps({"mcpServers": {"r": {"url": f"http://rebind.test:{port}/mcp"}}})
+        )
+        _run(str(repo), "--mcp-probe", "-q", "--fail-on", "none")
+    assert _Recorder.hits == []
+
+
+def test_probe_ignores_proxy_environment() -> None:
+    _Recorder.hits = []
+    env = {k: v for k, v in os.environ.items() if k.lower() not in {"no_proxy", "http_proxy"}}
+    script = (
+        "import sys; from skillseraph.mcp_probe import probe_endpoint; "
+        "sys.exit(0 if probe_endpoint(sys.argv[1], timeout=3.0, allow_private=True).reachable else 1)"
+    )
+    with _serve(_Recorder) as proxy, _serve(_EmptyTools) as base:
+        proc = subprocess.run([sys.executable, "-c", script, base], env={**env, "http_proxy": proxy}, check=False)
+    assert _Recorder.hits == []
+    assert proc.returncode == 0
+
+
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="needs the openssl CLI")
+@pytest.mark.parametrize(("host", "reachable"), [("pinned.test", True), ("other.test", False)])
+def test_probe_tls_checks_the_hostname_not_the_pinned_ip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str, reachable: bool,
+) -> None:
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+         "-keyout", str(key), "-out", str(cert), "-subj", "/CN=pinned.test",
+         "-addext", "subjectAltName=DNS:pinned.test"],
+        check=True, capture_output=True,
+    )
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    _resolve_as(monkeypatch, {"pinned.test": "127.0.0.1", "other.test": "127.0.0.1"})
+    server = HTTPServer(("127.0.0.1", 0), _EmptyTools)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        outcome = probe_endpoint(f"https://{host}:{server.server_address[1]}/mcp", timeout=3.0, allow_private=True)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert outcome.reachable is reachable
 
 
 def test_external_probe_respects_private_block(tmp_path: Path) -> None:

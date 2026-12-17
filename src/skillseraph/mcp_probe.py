@@ -2,17 +2,22 @@
 
 The URLs come from the scanned files, so they are untrusted. Private,
 loopback, link-local, and reserved addresses are refused unless the caller
-opts in, and redirects are never followed.
+opts in, redirects are never followed, and proxies are never used. The host
+is resolved once and the connection goes to that vetted address, so a DNS
+answer that changes between check and connect cannot redirect the probe.
 """
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import socket
+import ssl
 import subprocess
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
@@ -49,7 +54,45 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+class _PinnedConnection(http.client.HTTPConnection):
+    """Dials one vetted address; the Host header and TLS name stay the URL host."""
+
+    address = ""
+    tls: ssl.SSLContext | None = None
+
+    def connect(self) -> None:
+        sock = socket.create_connection((self.address, self.port), self.timeout)
+        self.sock = self.tls.wrap_socket(sock, server_hostname=self.host) if self.tls else sock
+
+
+class _PinnedTLSConnection(_PinnedConnection):
+    default_port = 443
+
+
+class _PinnedHandler(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+    def __init__(self, address: str) -> None:
+        super().__init__()
+        self.address = address
+
+    def _dialer(self, cls: type[_PinnedConnection], tls: ssl.SSLContext | None) -> Callable[..., http.client.HTTPConnection]:
+        def dial(host: str, /, *, timeout: float, **_: object) -> http.client.HTTPConnection:
+            conn = cls(host, timeout=timeout)
+            conn.address, conn.tls = self.address, tls
+            return conn
+
+        return dial
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(self._dialer(_PinnedConnection, None), req)
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        tls = ssl.create_default_context()
+        tls.set_alpn_protocols(["http/1.1"])
+        return self.do_open(self._dialer(_PinnedTLSConnection, tls), req)
+
+
+def _opener(address: str) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_PinnedHandler(address), _NoRedirect, urllib.request.ProxyHandler({}))
 
 
 def _http_url(server: dict[str, object]) -> str:
@@ -94,30 +137,37 @@ def bare_url(url: str) -> str:
     return f"{parsed.scheme}://{host}{port}{parsed.path}"
 
 
-def blocked_reason(url: str) -> str | None:
-    """Why *url* must not be probed without --mcp-probe-allow-private, or None.
+def _resolve(url: str) -> tuple[str, str | None, str | None]:
+    """(first resolved address, why the URL cannot be probed, why it needs --mcp-probe-allow-private).
 
-    ponytail: resolves once and connects separately, so DNS rebinding can
-    still swap the address between the check and the request. Pinning the
-    resolved address in the connection would close that gap.
+    ponytail: dials only the first address, with no fallback to the others;
+    loop over the vetted list in _PinnedConnection if that ever matters.
     """
     parsed = urlparse(url)
     host = parsed.hostname
     if parsed.scheme not in {"http", "https"} or not host:
-        return "not an http(s) URL with a host"
+        return "", "not an http(s) URL with a host", None
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except (OSError, ValueError) as exc:
-        return f"cannot resolve host: {exc}"
+        return "", f"cannot resolve host: {exc}", None
+    if not infos:
+        return "", "cannot resolve host: no addresses", None
     for info in infos:
         ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
         mapped = getattr(ip, "ipv4_mapped", None)
         if mapped is not None:
             ip = mapped
         if not ip.is_global or ip.is_multicast:
-            return f"private or reserved address {ip}"
-    return None
+            return str(infos[0][4][0]), None, f"private or reserved address {ip}"
+    return str(infos[0][4][0]), None, None
+
+
+def blocked_reason(url: str) -> str | None:
+    """Why *url* must not be probed without --mcp-probe-allow-private, or None."""
+    _, error, private = _resolve(url)
+    return error or private
 
 
 def _parse_body(body: bytes, content_type: str) -> dict[str, object] | None:
@@ -135,7 +185,7 @@ def _parse_body(body: bytes, content_type: str) -> dict[str, object] | None:
 
 
 def _rpc(
-    url: str, payload: dict[str, object], session: str, timeout: float,
+    opener: urllib.request.OpenerDirector, url: str, payload: dict[str, object], session: str, timeout: float,
 ) -> tuple[dict[str, object] | None, int, str]:
     """POST one JSON-RPC message; returns (reply, HTTP status or 0, session id)."""
     headers = {"Content-Type": "application/json", "Accept": _ACCEPT}
@@ -143,7 +193,7 @@ def _rpc(
         headers["Mcp-Session-Id"] = session
     request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
     try:
-        with _OPENER.open(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             body = response.read(_MAX_BODY)
             session = response.headers.get("Mcp-Session-Id") or session
             return _parse_body(body, response.headers.get("Content-Type", "")), response.status, session
@@ -153,7 +203,7 @@ def _rpc(
         return None, 0, session
 
 
-def _probe_target(url: str, timeout: float) -> ProbeOutcome:
+def _probe_target(opener: urllib.request.OpenerDirector, url: str, timeout: float) -> ProbeOutcome:
     init = {
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {
@@ -162,12 +212,12 @@ def _probe_target(url: str, timeout: float) -> ProbeOutcome:
             "clientInfo": {"name": "skillseraph", "version": __version__},
         },
     }
-    reply, status, session = _rpc(url, init, "", timeout)
+    reply, status, session = _rpc(opener, url, init, "", timeout)
     if status in _AUTH_STATUSES:
         return ProbeOutcome(reachable=True, detail=f"HTTP {status}")
     if reply is not None and "result" in reply:
-        _rpc(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session, timeout)
-    reply, status, _ = _rpc(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session, timeout)
+        _rpc(opener, url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, session, timeout)
+    reply, status, _ = _rpc(opener, url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, session, timeout)
     if status in _AUTH_STATUSES:
         return ProbeOutcome(reachable=True, detail=f"HTTP {status}")
     if reply is None:
@@ -179,21 +229,28 @@ def _probe_target(url: str, timeout: float) -> ProbeOutcome:
 
 
 def probe_endpoint(url: str, *, timeout: float = 5.0, allow_private: bool = False) -> ProbeOutcome:
-    if not allow_private and (reason := blocked_reason(url)):
+    address, error, private = _resolve(url)
+    if reason := error or (None if allow_private else private):
         return ProbeOutcome(reachable=False, detail=f"not probed: {reason}")
+    opener = _opener(address)
     base = bare_url(url).rstrip("/")
     targets = [base]
     if urlparse(base).path in {"", "/"}:
         targets.append(urljoin(base + "/", "mcp"))
     outcome = ProbeOutcome(reachable=False, detail="no response")
     for target in targets:
-        outcome = _probe_target(target, timeout)
+        outcome = _probe_target(opener, target, timeout)
         if outcome.reachable:
             break
     return outcome
 
 
 def run_external_probe(url: str, command: list[str], *, timeout: float = 30.0) -> str:
+    """Run *command* with {url} replaced; the command resolves the host itself.
+
+    ponytail: the private-address check runs first, but the external tool
+    does its own DNS lookup, so it is not protected against rebinding.
+    """
     argv = [part.replace("{url}", url) for part in command]
     proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
     if proc.returncode != 0:
@@ -249,11 +306,11 @@ def enrich_with_live_probes(
 ) -> list[Finding]:
     findings: list[Finding] = []
     for ref in collect_http_mcp_urls(result):
-        if not allow_private and (reason := blocked_reason(ref.url)):
+        if not command:
+            outcome = probe_endpoint(ref.url, timeout=timeout, allow_private=allow_private)
+        elif not allow_private and (reason := blocked_reason(ref.url)):
             outcome = ProbeOutcome(reachable=False, detail=f"not probed: {reason}")
-        elif command:
-            outcome = _external_outcome(bare_url(ref.url), command, timeout)
         else:
-            outcome = probe_endpoint(ref.url, timeout=timeout, allow_private=True)
+            outcome = _external_outcome(bare_url(ref.url), command, timeout)
         findings.extend(findings_from_probe(ref, outcome))
     return findings
