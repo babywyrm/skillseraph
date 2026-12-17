@@ -17,8 +17,11 @@ uses [Semantic Versioning](https://semver.org/).
   The URLs come from scanned files, so loopback, private, link-local, and
   reserved hosts are skipped unless `--mcp-probe-allow-private` is set,
   redirects are not followed, and embedded credentials are neither sent nor
-  reported. `--mcp-probe-cmd` delegates each URL to an external scanner (for
-  example mcpnuke). Set `SKILLSERAPH_DVMCP_URL` (for example
+  reported. The host is resolved once and the probe connects to that vetted
+  address, so a DNS answer that changes after the check cannot redirect it;
+  proxy settings are ignored for the same reason. `--mcp-probe-cmd` delegates
+  each URL to an external scanner (for example mcpnuke), which resolves the
+  host itself. Set `SKILLSERAPH_DVMCP_URL` (for example
   `http://127.0.0.1:9001/mcp` from the DVMCP lab) to run the live test.
 - **`--extension-integrity`** — on `audit-local`, compare installed extension
   trees, manifests included, to a JSON digest manifest and report
