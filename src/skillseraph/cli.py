@@ -68,7 +68,7 @@ class _Command(click.Command):
 @click.option("--allow-skill-publisher", multiple=True, help="Trusted skill publisher; unlisted publishers are flagged (repeatable)")
 @click.option("--rules", multiple=True, type=click.Path(exists=True), help="Versioned rule pack to run with the packaged rules (YAML file or directory, repeatable)")
 @click.option("--mcp-probe", is_flag=True, help="Probe HTTP MCP endpoints declared in config (initialize + tools/list); private addresses are skipped")
-@click.option("--mcp-probe-cmd", help="External probe command run per endpoint; {url} is replaced with the endpoint (e.g. mcpnuke scan {url})")
+@click.option("--mcp-probe-cmd", help="External probe command run per endpoint; {url} is replaced with the endpoint, and {json} with a report path to import (e.g. mcpnuke --targets {url} --json {json})")
 @click.option("--mcp-probe-allow-private", is_flag=True, help="Let --mcp-probe reach loopback, private, and link-local addresses (local labs only)")
 @click.option("--extension-integrity", type=click.Path(exists=True, dir_okay=False), help="JSON digest manifest for installed extensions (audit-local only)")
 @click.option("--save-extension-digests", type=click.Path(dir_okay=False), help="Write a digest manifest of installed extensions for later --extension-integrity runs and exit 0 (audit-local only)")

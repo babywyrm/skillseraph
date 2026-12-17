@@ -118,6 +118,10 @@ skillseraph . --mcp-probe --fail-on medium
 # Local lab only: let the probe reach loopback (e.g. DVMCP on 127.0.0.1:9001)
 skillseraph . --mcp-probe --mcp-probe-allow-private --fail-on medium
 
+# Hand each endpoint to mcpnuke and import its findings as mcpnuke_* checks.
+# {url} is the endpoint; {json} is a temp report path skillseraph reads back.
+skillseraph . --mcp-probe --mcp-probe-cmd "mcpnuke --targets {url} --json {json}" --fail-on high
+
 # Snapshot installed extensions once, then flag any content change later
 skillseraph audit-local --save-extension-digests known-good-extensions.json
 skillseraph audit-local --extension-integrity known-good-extensions.json --fail-on high
