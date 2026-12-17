@@ -362,6 +362,7 @@ def test_probe_tls_checks_the_hostname_not_the_pinned_ip(
     _resolve_as(monkeypatch, {"pinned.test": "127.0.0.1", "other.test": "127.0.0.1"})
     server = HTTPServer(("127.0.0.1", 0), _EmptyTools)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(cert, key)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = Thread(target=server.serve_forever, daemon=True)
