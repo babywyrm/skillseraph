@@ -21,8 +21,12 @@ uses [Semantic Versioning](https://semver.org/).
   address, so a DNS answer that changes after the check cannot redirect it;
   proxy settings are ignored for the same reason. `--mcp-probe-cmd` delegates
   each URL to an external scanner (for example mcpnuke), which resolves the
-  host itself. Set `SKILLSERAPH_DVMCP_URL` (for example
-  `http://127.0.0.1:9001/mcp` from the DVMCP lab) to run the live test.
+  host itself. When the command contains `{json}`, skillseraph passes a temp
+  report path and imports an mcpnuke JSON report as `mcpnuke_*` findings
+  (sanitized, redacted, capped at 100 per endpoint), even when the scanner
+  exits 1 for findings. External commands get five minutes per endpoint.
+  Set `SKILLSERAPH_DVMCP_URL` (for example `http://127.0.0.1:9001/mcp` from
+  the DVMCP lab) to run the live test.
 - **`--extension-integrity`** — on `audit-local`, compare installed extension
   trees, manifests included, to a JSON digest manifest and report
   `ext_integrity_mismatch`. Symlinks are recorded, never followed.

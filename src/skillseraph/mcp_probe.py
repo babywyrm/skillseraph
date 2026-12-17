@@ -12,9 +12,11 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
+import re
 import socket
 import ssl
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -32,6 +34,10 @@ _ACCEPT = "application/json, text/event-stream"
 _PROTOCOL_VERSION = "2025-06-18"
 _MAX_BODY = 1_048_576
 _AUTH_STATUSES = {401, 403}
+_SEVERITIES = {s.name: s for s in Severity}
+_MAX_IMPORTED = 100
+_MAX_REPORT = 16 * 1024 * 1024
+_EXTERNAL_TIMEOUT = 300.0
 
 
 @dataclass(frozen=True)
@@ -258,13 +264,74 @@ def run_external_probe(url: str, command: list[str], *, timeout: float = 30.0) -
     return proc.stdout
 
 
-def _external_outcome(url: str, command: list[str], timeout: float) -> ProbeOutcome:
+def _external_report(url: str, command: list[str], timeout: float) -> object:
+    """JSON from the command: the {json} report file when the command names one, else stdout.
+
+    A report file is read even on a non-zero exit, since scanners such as
+    mcpnuke exit 1 when they have findings.
+    """
+    if not any("{json}" in part for part in command):
+        return json.loads(run_external_probe(url, command, timeout=timeout))
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp, "report.json")
+        try:
+            run_external_probe(url, [part.replace("{json}", str(report)) for part in command], timeout=timeout)
+        except RuntimeError:
+            if not report.is_file():
+                raise
+        if report.stat().st_size > _MAX_REPORT:
+            raise ValueError("external probe report is larger than 16 MiB")
+        return json.loads(report.read_bytes())
+
+
+def _imported_finding(ref: McpEndpointRef, item: dict[str, object]) -> Finding:
+    """One mcpnuke finding as a skillseraph finding; every field is untrusted server-echoed text."""
+    check = re.sub(r"[^a-z0-9]+", "_", str(item.get("check", "")).lower()).strip("_")[:40] or "finding"
+    taxonomy = str(item.get("taxonomy_id", ""))
+    url = redact(bare_url(ref.url))[:200]
+
+    def text(key: str, limit: int) -> str:
+        return redact(str(item.get(key, "")))[:limit]
+
+    return Finding(
+        path=ref.path, check=f"mcpnuke_{check}",
+        severity=_SEVERITIES.get(str(item.get("severity", "")).upper(), Severity.LOW),
+        title=text("title", 200), detail=f"Server '{redact(ref.server_name)}' at {url}: {text('detail', 500)}",
+        evidence=text("evidence", 200), platform=Platform.GENERIC,
+        taxonomy_id=taxonomy if re.fullmatch(r"MCP-T\d{2}", taxonomy) else "MCP-T07",
+        atlas_id="I3", confidence="medium",
+    )
+
+
+def _mcpnuke_outcome(ref: McpEndpointRef, targets: list[object]) -> tuple[ProbeOutcome, list[Finding]]:
+    """Outcome and imported findings from an mcpnuke JSON report for one URL."""
+    target = next((t for t in targets if isinstance(t, dict)), {})
+    inventory = target.get("inventory")
+    inventory = inventory if isinstance(inventory, dict) else {}
+    if inventory.get("transport") in {None, "none"}:
+        return ProbeOutcome(reachable=False, detail="mcpnuke found no MCP endpoint"), []
+    tools = inventory.get("tools")
+    count = tools.get("count") if isinstance(tools, dict) else 0
+    count = count if isinstance(count, int) else 0
+    outcome = ProbeOutcome(
+        reachable=True, detail="mcpnuke", tool_count=count,
+        unauthenticated_tools_list=count > 0 and inventory.get("authenticated") is not True,
+    )
+    raw = target.get("findings")
+    items = [f for f in raw if isinstance(f, dict)][:_MAX_IMPORTED] if isinstance(raw, list) else []
+    return outcome, [_imported_finding(ref, item) for item in items]
+
+
+def _external_outcome(ref: McpEndpointRef, command: list[str], timeout: float) -> tuple[ProbeOutcome, list[Finding]]:
     try:
-        data = json.loads(run_external_probe(url, command, timeout=timeout))
+        data = _external_report(bare_url(ref.url), command, timeout)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        return ProbeOutcome(reachable=False, detail=redact(str(exc))[:200])
+        return ProbeOutcome(reachable=False, detail=redact(str(exc))[:200]), []
     if not isinstance(data, dict):
-        return ProbeOutcome(reachable=False, detail="external probe returned no JSON object")
+        return ProbeOutcome(reachable=False, detail="external probe returned no JSON object"), []
+    targets = data.get("targets")
+    if isinstance(targets, list):
+        return _mcpnuke_outcome(ref, targets)
     tools = data.get("tools")
     count = tools if isinstance(tools, int) else len(tools) if isinstance(tools, list) else 0
     return ProbeOutcome(
@@ -272,7 +339,7 @@ def _external_outcome(url: str, command: list[str], timeout: float) -> ProbeOutc
         detail="external probe",
         tool_count=count,
         unauthenticated_tools_list=count > 0,
-    )
+    ), []
 
 
 def findings_from_probe(ref: McpEndpointRef, outcome: ProbeOutcome) -> list[Finding]:
@@ -304,6 +371,11 @@ def enrich_with_live_probes(
     timeout: float = 5.0,
     allow_private: bool = False,
 ) -> list[Finding]:
+    """Live findings for each HTTP MCP endpoint in *result*.
+
+    *timeout* bounds each built-in HTTP request. An external *command* is a
+    full scanner run, so it gets five minutes per endpoint instead.
+    """
     findings: list[Finding] = []
     for ref in collect_http_mcp_urls(result):
         if not command:
@@ -311,6 +383,7 @@ def enrich_with_live_probes(
         elif not allow_private and (reason := blocked_reason(ref.url)):
             outcome = ProbeOutcome(reachable=False, detail=f"not probed: {reason}")
         else:
-            outcome = _external_outcome(bare_url(ref.url), command, timeout)
+            outcome, imported = _external_outcome(ref, command, _EXTERNAL_TIMEOUT)
+            findings.extend(imported)
         findings.extend(findings_from_probe(ref, outcome))
     return findings

@@ -42,8 +42,9 @@ Domain J (config & automation).
   Open VSX / Marketplace packages instead of a local snapshot
   (`--save-extension-digests`). Needs per-file comparison and handling for
   extensions whose id differs in meaning between registries.
-- **Deeper MCP live checks** — optional mcpnuke handoff and richer
-  tool-metadata comparison beyond tools/list reachability.
+- **Deeper MCP live checks** — compare live tool metadata (mcpnuke's
+  tool-surface digest) against the configured server across runs, beyond
+  importing mcpnuke findings.
 ### Shipped (previously roadmap items)
 
 - ~~Inline ignores + `.skillseraphignore`~~
