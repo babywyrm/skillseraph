@@ -19,7 +19,7 @@ Domain J (config & automation).
 | Demo / smoke-test flows | **Done** — `demo-fixture` + `smoke-test` |
 | Output (console / JSON / SARIF) | **Strong** — JSON includes confidence |
 | CI integration (Action + workflow + PR diff mode) | **Strong** |
-| Distribution (PyPI, container image, installer) | **Thin** — `install.sh` and git installs work; GHCR `latest` is publicly pullable and the Kubernetes examples use it; PyPI still needs a trusted publisher, so `v0` is the June `v0.2.0` commit |
+| Distribution (PyPI, container image, installer) | **Thin** — `install.sh` and git installs work; GHCR `latest` and release tags (`v0.3.0`) are publicly pullable and the Kubernetes examples use `latest`; PyPI still needs a trusted publisher |
 | Kubernetes gating | **Strong** — init-container + admission webhook (opt-in) |
 | Policy generation (nullfield) | **Done** |
 | Atlas Domain J coverage | **Strong** — J1–J8 done |

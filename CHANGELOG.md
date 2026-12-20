@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-19
+
 ### Added
 
 - **`audit-org` fleet scans** — scan every repo checkout under `--parent`, or
@@ -36,220 +38,6 @@ uses [Semantic Versioning](https://semver.org/).
 - Flags now fail with exit 2 in modes that ignore them: `audit-org` rejects
   report and baseline flags, and the org, probe, and integrity flags need
   their mode.
-
-### Security
-
-- **`main` and release tags are protected.** Changes reach `main` only
-  through pull requests that pass CI, CodeQL (with no new high alerts),
-  dependency review, the image scan, and the secrets scan; force-pushes and
-  deletion are blocked. Release tags cannot be moved or deleted, and the
-  PyPI environment accepts only `v*` tags, with maintainer approval per
-  publish. `CODEOWNERS` covers workflows, the action, the image, the
-  installer, deploy manifests, and dependencies.
-- **CI scans every change for secrets.** A `secrets` workflow runs
-  TruffleHog, pinned by digest, over new commits on each push and PR and
-  over the full history weekly. It catches generic credentials such as
-  private keys and connection strings, and checks whether found tokens are
-  live, which GitHub secret scanning does not offer on this plan.
-- **Published artifacts are verifiable and the image is CVE-scanned.** The
-  GHCR image gets a signed SLSA provenance attestation and an SBOM, and
-  release sdists and wheels get signed provenance; `gh attestation verify`
-  checks either (see SECURITY.md). A new `image-scan` workflow scans the
-  image with Grype on every change and weekly, reports to code scanning,
-  and fails on fixable high or critical CVEs. Its first run found two in
-  zlib and one in pip: the image now applies Debian security updates at
-  build time and drops the unused system pip.
-- **Installs use reviewed code and locked dependencies (CWE-829).** The
-  action installed with dependency ranges resolved at run time; it now
-  applies the versions in `uv.lock`. `install.sh` installs the latest
-  release (`v0`) instead of `main`, and runs nothing if the download is
-  cut short. The README's pin example set `SKILLSERAPH_REF` on `curl`
-  instead of `sh`, so the pin never applied.
-- **Pull request CI no longer holds `packages: write`.** The image job built
-  and tested PR code with a token that could push to GHCR; the push now
-  runs in its own job on `main` only.
-- **`v0` moves only after a reviewed release (CWE-284).** The release job
-  depended only on the build, so a tag could move `v0`, which every
-  `@v0` user runs, even when the PyPI publish was rejected or never
-  approved. It now waits for the publish, the tag's commit must be on
-  `main`, prerelease tags leave `v0` alone, and `v0` never moves backwards.
-- **Report writes replace a symlink instead of following it (CWE-59).** A
-  repo could commit `skillseraph.json` or `skillseraph.sarif` as a link and
-  have a CI scan overwrite another file. JSON, SARIF, inventory, baseline,
-  and policy output is now written to a temp file and renamed into place,
-  and the action removes a linked output path before scanning, so an
-  `if: always()` artifact upload cannot publish the link's target.
-- **A pull request cannot suppress its own findings (CWE-807).** The action
-  read the baseline and `.skillseraphignore` from the PR checkout, so a PR
-  could accept the findings it introduced. On `pull_request` events both
-  now come from the base commit, and the run fails if that commit was not
-  fetched.
-- **Scanned trees are treated as hostile.**
-  - A symlink inside a repo that resolves outside it is reported as
-    `scan_symlink_outside_target` and never read, so a cloned repo cannot
-    pull files from the scanning machine into a report (CWE-59).
-    `audit-local` still follows symlinks, since dotfiles often are links.
-  - Files are read up to 4 MiB; a larger agent config gets
-    `agent_config_oversized` and only its first 4 MiB is checked (CWE-400).
-  - Twelve patterns that backtracked polynomially on one long line (a scan
-    could run for minutes) now match in linear time with identical results
-    (CWE-1333). `rules-test` fails a pattern that is slow on long input, so
-    a contributed rule cannot reintroduce this.
-  - File paths, finding titles, and the scan target are escaped before
-    reaching the console, so a crafted filename or file content cannot
-    inject terminal markup or links, or crash the report.
-- **Reports no longer copy secret values (CWE-532).** Line rules stored the
-  matched line as `evidence` and `detail`, so a one-line `"API_TOKEN":
-  "<value>"`, an `Authorization: Bearer` header, or a token in a command
-  reached console, JSON, SARIF, and webhook output. Every finding is now
-  redacted before it leaves the scanner: credential-named key values,
-  secret flag values (`--api-key VALUE`), auth-scheme values, common token
-  shapes, and URL userinfo. `${VAR}`
-  references stay. Findings whose evidence held a secret get a new
-  fingerprint, so re-save baselines that covered them.
-- **Admission webhook ignores inline exceptions by default.** A ConfigMap
-  could carry a complete governed ignore comment for its own payload, and
-  nobody reviews that comment at admission, so anyone able to create a
-  ConfigMap could approve it. Inline exceptions now count only with
-  `ALLOW_INLINE_EXCEPTIONS=true`.
-- **Admission webhook scans every key.** It scanned only `data` keys with
-  agent-looking names, so a payload in `binaryData`, or under any other
-  key name that a pod mounts at an agent config path with `items[].path`,
-  was admitted. Every `data` key and every base64-decoded `binaryData` key
-  is now scanned; invalid base64 is denied.
-- **Admission webhook fails safe at startup and per request.** The shipped
-  configuration fails open, so anything that stopped a review admitted the
-  object. An unknown `FAIL_ON` (such as `High`) silently allowed everything,
-  a missing cert fell back to plaintext the API server cannot call, a
-  negative `Content-Length` hung the single-threaded server, and malformed
-  bodies crashed the handler. The webhook now exits on a bad `FAIL_ON` or
-  missing TLS files, requires TLS 1.2+, answers malformed or oversized
-  requests with 400/413, and serves each connection in its own thread with
-  a timeout, handshaking off the accept loop (CWE-400, CWE-636).
-- **Admission webhook rejects unsafe data keys.** Keys were joined straight
-  onto the scan directory, so a request posted directly to the webhook with a
-  key such as `../name` wrote outside it (CWE-22). Keys that are not valid
-  ConfigMap keys now deny the request and are never written.
-- **Composite action no longer interpolates inputs into shell.** `path`,
-  `fail-on`, `baseline`, and the other inputs reach the run step through
-  environment variables, so a crafted input value cannot run commands
-  (CWE-78).
-- **Pinned CI supply chain.** Every third-party action is pinned to a commit
-  SHA, the Docker base and `uv` images are pinned by digest, and Dependabot
-  (with a 7-day cooldown) keeps them current. Workflows default to read-only
-  tokens, checkouts drop persisted credentials, and the publish jobs each get
-  only the permission they use. The release job uses `gh` instead of a
-  third-party release action. CI runs `zizmor` on every workflow.
-- **Code scanning.** CodeQL (`security-extended`) analyzes the Python
-  source and the workflows themselves on every push, pull request, and
-  weekly. OpenSSF Scorecard grades the repo's supply-chain practices
-  weekly, and dependency review fails a pull request that adds a dependency
-  with a known moderate-or-worse vulnerability. Results land in the
-  Security tab; each job gets only the permissions it uses.
-
-### Changed
-
-- **CI tests Python 3.11 through 3.15**, and the container image runs on
-  Python 3.15, which clears six of the image's open interpreter CVEs.
-- **Breaking: errors exit 2.** A bad option, missing target, unreadable or
-  expired baseline, or internal error now exits `2` with a one-line message
-  instead of `1` or a traceback, so CI can tell "findings" (`1`) from "no
-  verdict" (`2`). Gates that fail on any non-zero code are unaffected.
-- **README documents the JSON report and exit codes.** Every report field is
-  listed, `tests/test_docs.py` fails if the list drifts from the output, and
-  the standards section now names the ids findings carry (`MCP-T01`–`MCP-T14`
-  and Atlas) instead of claiming an OWASP LLM mapping they do not emit.
-- **Strict typing.** The package passes `mypy --strict`, and CI runs it on
-  every Python and OS in the matrix. Rules loaded from YAML have a typed
-  shape (`Rule`), and `write_policy` no longer takes unused keyword
-  arguments.
-- **Breaking: gates ignore bare suppressions.** With any `--fail-on` other
-  than `none` and in `--watch`, an ignore comment or `.skillseraphignore`
-  line counts only with `reason`, `owner` (a role id), and an unexpired
-  `until`. Add those fields, or the finding fails the gate. The admission
-  webhook ignores inline comments unless `ALLOW_INLINE_EXCEPTIONS` is set.
-- **`mcp_server_npx_remote_package` means git or URL sources.** It stays
-  critical for `git+`, `http(s)://`, and `github:`/`gitlab:`/`bitbucket:`/
-  `gist:` specs. Registry packages such as `npx -y @scope/pkg` no longer
-  match it; the new `mcp_server_unpinned_package` (medium) flags them when
-  they lack an exact version. Before, any `@` counted, so a scoped package
-  was critical on one line and clean when pretty-printed.
-
-### Fixed
-
-- **`rules-test` refuses rule files over 1 MiB** instead of reading them
-  whole into memory.
-- **`demo-fixture --force` deletes only an earlier fixture (CWE-73).** It
-  removed the whole output directory, so `--output ~ --force` would wipe the
-  home directory. It now replaces only `repo/` and `home/`, and refuses a
-  directory that holds anything else.
-- **`--watch` gates every scan.** It rechecked `--fail-on` only when the
-  finding count changed, so a low finding that became critical kept the
-  watcher running, and cross-file correlation never ran. Each scan is now
-  correlated and gated, polling uses the same file matching as a normal
-  scan, and flags watch mode would ignore (`--baseline`, `--sarif`,
-  `--min-confidence`, `audit-local`, and the like) exit 2.
-- **A baseline entry covers only the finding it was made for (CWE-697).**
-  Fingerprints were built from redacted, 200-character evidence, so once
-  `"API_TOKEN": <redacted>` was accepted, any later token on a line in the
-  same file and check matched it, as did a payload sharing the first 200
-  characters. When evidence is redacted or truncated, the fingerprint now
-  hashes the full source line. Other fingerprints are unchanged, so
-  existing baselines keep working. A baseline dated more than a day in the
-  future counts as expired under `--baseline-max-age`.
-- **Changed-only mode no longer drops changed files.** With `path:` set to
-  a subdirectory, the action's diff listed repo-root paths that matched
-  nothing; non-ASCII names arrived quoted; and symlinked configs never
-  matched, so `scan_symlink_outside_target` could not fire. The diff is now
-  relative to `path` with quoting off, and paths are compared without
-  resolving links. `--changed-only` with a terminal on stdin exits 2
-  instead of scanning nothing.
-- **Generated policies no longer carry the machine path.** The
-  `skillseraph.io/generated-from` annotation held the absolute scan path,
-  which named the user and their directory layout in a manifest meant to be
-  committed. It now holds the directory name, or `~` for a home scan.
-- **Image and font assets are no longer scanned as text.** Skill folders
-  ship PNGs and fonts, and their bytes produced noise findings. Files with
-  image, font, archive, and library extensions are skipped; text files are
-  still scanned even if they contain NUL bytes, so a stray NUL cannot hide
-  a config.
-- **`--baseline` dropped governed exceptions.** Applying a baseline rebuilt
-  the result without its `exceptions`, so the JSON report and the console
-  count lost the evidence for every honored exception. The baseline now
-  removes only matched findings.
-- **Correlation read files the scan never covered.** The reference-chain
-  pass walked every `.md`/`.json`/`.yaml` under the target, so `audit-local`
-  read the whole home directory and a repo scan read `node_modules`. It now
-  reads only the scanned files. On a typical workstation `audit-local` went
-  from minutes to about a second and stopped reporting chains through
-  unrelated files.
-- **Plain `mcp.json` servers skipped the server inspector.** Cursor,
-  Windsurf, VS Code (`servers`), and Claude Desktop configs only got the
-  line regexes, so argv-list commands, `trust`, and other structural checks
-  missed them. They now get the same pass as Codex TOML and embedded
-  servers.
-- **Commented JSON was skipped.** The structural MCP, devcontainer
-  lifecycle, and IDE checks used strict `json.loads`, so a JSONC file (with
-  `//` comments or trailing commas, normal in VS Code and devcontainers) was
-  only seen by the line rules and split commands went unflagged. They now
-  share one JSONC-tolerant parser, and a non-object `extensions.json` no
-  longer crashes the scan.
-- **Docs match the tool.** QUICKSTART had PyPI installs, a `-v` flag that does
-  not exist, `@v1` action refs (the release workflow creates `v0` for 0.x),
-  and a Cursor hook in an unsupported format. QUICKSTART, `scan.yml`,
-  `install.sh`, and the admission README are corrected, and QUICKSTART now
-  covers `audit-local`. `tests/test_docs.py` fails if a documented flag,
-  action ref, or Cursor hook example stops matching.
-- **Directory patterns scan the same files on every Python.** On 3.11 and
-  3.12 a trailing `**` (as in `.codex/**`) matched only the directory, so
-  files such as `.codex/config.toml` were never scanned. Matched directories
-  are now walked.
-- **README and ROADMAP no longer claim PyPI or a container image.** The
-  v0.2.0 PyPI upload failed at OIDC and the image job has never built.
-  Install paths now list `install.sh`, a git install, and a local
-  checkout; distribution is rated thin until both are repaired.
-
-### Added
 
 - **Versioned rule packs.** `--rules FILE` or `--rules DIR` runs extra YAML
   rules with the packaged set. A pack needs `name` and a
@@ -473,12 +261,143 @@ uses [Semantic Versioning](https://semver.org/).
 - 27 new tests (`test_extended_coverage.py`) + `poisoned_skill_invocation.md`
   fixture.
 
-### Removed
+### Security
 
-- **The `sarif` extra.** It installed `sarif-om`, which nothing imports; SARIF
-  output is written with the standard library.
+- **`main` and release tags are protected.** Changes reach `main` only
+  through pull requests that pass CI, CodeQL (with no new high alerts),
+  dependency review, the image scan, and the secrets scan; force-pushes and
+  deletion are blocked. Release tags cannot be moved or deleted, and the
+  PyPI environment accepts only `v*` tags, with maintainer approval per
+  publish. `CODEOWNERS` covers workflows, the action, the image, the
+  installer, deploy manifests, and dependencies.
+- **CI scans every change for secrets.** A `secrets` workflow runs
+  TruffleHog, pinned by digest, over new commits on each push and PR and
+  over the full history weekly. It catches generic credentials such as
+  private keys and connection strings, and checks whether found tokens are
+  live, which GitHub secret scanning does not offer on this plan.
+- **Published artifacts are verifiable and the image is CVE-scanned.** The
+  GHCR image gets a signed SLSA provenance attestation and an SBOM, and
+  release sdists and wheels get signed provenance; `gh attestation verify`
+  checks either (see SECURITY.md). A new `image-scan` workflow scans the
+  image with Grype on every change and weekly, reports to code scanning,
+  and fails on fixable high or critical CVEs. Its first run found two in
+  zlib and one in pip: the image now applies Debian security updates at
+  build time and drops the unused system pip.
+- **Installs use reviewed code and locked dependencies (CWE-829).** The
+  action installed with dependency ranges resolved at run time; it now
+  applies the versions in `uv.lock`. `install.sh` installs the latest
+  release (`v0`) instead of `main`, and runs nothing if the download is
+  cut short. The README's pin example set `SKILLSERAPH_REF` on `curl`
+  instead of `sh`, so the pin never applied.
+- **Pull request CI no longer holds `packages: write`.** The image job built
+  and tested PR code with a token that could push to GHCR; the push now
+  runs in its own job on `main` only.
+- **`v0` moves only after a reviewed release (CWE-284).** The release job
+  depended only on the build, so a tag could move `v0`, which every
+  `@v0` user runs, even when the PyPI publish was rejected or never
+  approved. It now waits for the publish, the tag's commit must be on
+  `main`, prerelease tags leave `v0` alone, and `v0` never moves backwards.
+- **Report writes replace a symlink instead of following it (CWE-59).** A
+  repo could commit `skillseraph.json` or `skillseraph.sarif` as a link and
+  have a CI scan overwrite another file. JSON, SARIF, inventory, baseline,
+  and policy output is now written to a temp file and renamed into place,
+  and the action removes a linked output path before scanning, so an
+  `if: always()` artifact upload cannot publish the link's target.
+- **A pull request cannot suppress its own findings (CWE-807).** The action
+  read the baseline and `.skillseraphignore` from the PR checkout, so a PR
+  could accept the findings it introduced. On `pull_request` events both
+  now come from the base commit, and the run fails if that commit was not
+  fetched.
+- **Scanned trees are treated as hostile.**
+  - A symlink inside a repo that resolves outside it is reported as
+    `scan_symlink_outside_target` and never read, so a cloned repo cannot
+    pull files from the scanning machine into a report (CWE-59).
+    `audit-local` still follows symlinks, since dotfiles often are links.
+  - Files are read up to 4 MiB; a larger agent config gets
+    `agent_config_oversized` and only its first 4 MiB is checked (CWE-400).
+  - Twelve patterns that backtracked polynomially on one long line (a scan
+    could run for minutes) now match in linear time with identical results
+    (CWE-1333). `rules-test` fails a pattern that is slow on long input, so
+    a contributed rule cannot reintroduce this.
+  - File paths, finding titles, and the scan target are escaped before
+    reaching the console, so a crafted filename or file content cannot
+    inject terminal markup or links, or crash the report.
+- **Reports no longer copy secret values (CWE-532).** Line rules stored the
+  matched line as `evidence` and `detail`, so a one-line `"API_TOKEN":
+  "<value>"`, an `Authorization: Bearer` header, or a token in a command
+  reached console, JSON, SARIF, and webhook output. Every finding is now
+  redacted before it leaves the scanner: credential-named key values,
+  secret flag values (`--api-key VALUE`), auth-scheme values, common token
+  shapes, and URL userinfo. `${VAR}`
+  references stay. Findings whose evidence held a secret get a new
+  fingerprint, so re-save baselines that covered them.
+- **Admission webhook ignores inline exceptions by default.** A ConfigMap
+  could carry a complete governed ignore comment for its own payload, and
+  nobody reviews that comment at admission, so anyone able to create a
+  ConfigMap could approve it. Inline exceptions now count only with
+  `ALLOW_INLINE_EXCEPTIONS=true`.
+- **Admission webhook scans every key.** It scanned only `data` keys with
+  agent-looking names, so a payload in `binaryData`, or under any other
+  key name that a pod mounts at an agent config path with `items[].path`,
+  was admitted. Every `data` key and every base64-decoded `binaryData` key
+  is now scanned; invalid base64 is denied.
+- **Admission webhook fails safe at startup and per request.** The shipped
+  configuration fails open, so anything that stopped a review admitted the
+  object. An unknown `FAIL_ON` (such as `High`) silently allowed everything,
+  a missing cert fell back to plaintext the API server cannot call, a
+  negative `Content-Length` hung the single-threaded server, and malformed
+  bodies crashed the handler. The webhook now exits on a bad `FAIL_ON` or
+  missing TLS files, requires TLS 1.2+, answers malformed or oversized
+  requests with 400/413, and serves each connection in its own thread with
+  a timeout, handshaking off the accept loop (CWE-400, CWE-636).
+- **Admission webhook rejects unsafe data keys.** Keys were joined straight
+  onto the scan directory, so a request posted directly to the webhook with a
+  key such as `../name` wrote outside it (CWE-22). Keys that are not valid
+  ConfigMap keys now deny the request and are never written.
+- **Composite action no longer interpolates inputs into shell.** `path`,
+  `fail-on`, `baseline`, and the other inputs reach the run step through
+  environment variables, so a crafted input value cannot run commands
+  (CWE-78).
+- **Pinned CI supply chain.** Every third-party action is pinned to a commit
+  SHA, the Docker base and `uv` images are pinned by digest, and Dependabot
+  (with a 7-day cooldown) keeps them current. Workflows default to read-only
+  tokens, checkouts drop persisted credentials, and the publish jobs each get
+  only the permission they use. The release job uses `gh` instead of a
+  third-party release action. CI runs `zizmor` on every workflow.
+- **Code scanning.** CodeQL (`security-extended`) analyzes the Python
+  source and the workflows themselves on every push, pull request, and
+  weekly. OpenSSF Scorecard grades the repo's supply-chain practices
+  weekly, and dependency review fails a pull request that adds a dependency
+  with a known moderate-or-worse vulnerability. Results land in the
+  Security tab; each job gets only the permissions it uses.
 
 ### Changed
+
+- **CI tests Python 3.11 through 3.15**, and the container image runs on
+  Python 3.15, which clears six of the image's open interpreter CVEs.
+- **Breaking: errors exit 2.** A bad option, missing target, unreadable or
+  expired baseline, or internal error now exits `2` with a one-line message
+  instead of `1` or a traceback, so CI can tell "findings" (`1`) from "no
+  verdict" (`2`). Gates that fail on any non-zero code are unaffected.
+- **README documents the JSON report and exit codes.** Every report field is
+  listed, `tests/test_docs.py` fails if the list drifts from the output, and
+  the standards section now names the ids findings carry (`MCP-T01`–`MCP-T14`
+  and Atlas) instead of claiming an OWASP LLM mapping they do not emit.
+- **Strict typing.** The package passes `mypy --strict`, and CI runs it on
+  every Python and OS in the matrix. Rules loaded from YAML have a typed
+  shape (`Rule`), and `write_policy` no longer takes unused keyword
+  arguments.
+- **Breaking: gates ignore bare suppressions.** With any `--fail-on` other
+  than `none` and in `--watch`, an ignore comment or `.skillseraphignore`
+  line counts only with `reason`, `owner` (a role id), and an unexpired
+  `until`. Add those fields, or the finding fails the gate. The admission
+  webhook ignores inline comments unless `ALLOW_INLINE_EXCEPTIONS` is set.
+- **`mcp_server_npx_remote_package` means git or URL sources.** It stays
+  critical for `git+`, `http(s)://`, and `github:`/`gitlab:`/`bitbucket:`/
+  `gist:` specs. Registry packages such as `npx -y @scope/pkg` no longer
+  match it; the new `mcp_server_unpinned_package` (medium) flags them when
+  they lack an exact version. Before, any `@` counted, so a scoped package
+  was critical on one line and clean when pretty-printed.
 
 - **Detection noise reduced** — tightened jailbreak, dangerous tool invocation,
   and outbound data push rules to avoid matching benign prose, markdown code
@@ -490,6 +409,78 @@ uses [Semantic Versioning](https://semver.org/).
   the correct version).
 
 ### Fixed
+
+- **`rules-test` refuses rule files over 1 MiB** instead of reading them
+  whole into memory.
+- **`demo-fixture --force` deletes only an earlier fixture (CWE-73).** It
+  removed the whole output directory, so `--output ~ --force` would wipe the
+  home directory. It now replaces only `repo/` and `home/`, and refuses a
+  directory that holds anything else.
+- **`--watch` gates every scan.** It rechecked `--fail-on` only when the
+  finding count changed, so a low finding that became critical kept the
+  watcher running, and cross-file correlation never ran. Each scan is now
+  correlated and gated, polling uses the same file matching as a normal
+  scan, and flags watch mode would ignore (`--baseline`, `--sarif`,
+  `--min-confidence`, `audit-local`, and the like) exit 2.
+- **A baseline entry covers only the finding it was made for (CWE-697).**
+  Fingerprints were built from redacted, 200-character evidence, so once
+  `"API_TOKEN": <redacted>` was accepted, any later token on a line in the
+  same file and check matched it, as did a payload sharing the first 200
+  characters. When evidence is redacted or truncated, the fingerprint now
+  hashes the full source line. Other fingerprints are unchanged, so
+  existing baselines keep working. A baseline dated more than a day in the
+  future counts as expired under `--baseline-max-age`.
+- **Changed-only mode no longer drops changed files.** With `path:` set to
+  a subdirectory, the action's diff listed repo-root paths that matched
+  nothing; non-ASCII names arrived quoted; and symlinked configs never
+  matched, so `scan_symlink_outside_target` could not fire. The diff is now
+  relative to `path` with quoting off, and paths are compared without
+  resolving links. `--changed-only` with a terminal on stdin exits 2
+  instead of scanning nothing.
+- **Generated policies no longer carry the machine path.** The
+  `skillseraph.io/generated-from` annotation held the absolute scan path,
+  which named the user and their directory layout in a manifest meant to be
+  committed. It now holds the directory name, or `~` for a home scan.
+- **Image and font assets are no longer scanned as text.** Skill folders
+  ship PNGs and fonts, and their bytes produced noise findings. Files with
+  image, font, archive, and library extensions are skipped; text files are
+  still scanned even if they contain NUL bytes, so a stray NUL cannot hide
+  a config.
+- **`--baseline` dropped governed exceptions.** Applying a baseline rebuilt
+  the result without its `exceptions`, so the JSON report and the console
+  count lost the evidence for every honored exception. The baseline now
+  removes only matched findings.
+- **Correlation read files the scan never covered.** The reference-chain
+  pass walked every `.md`/`.json`/`.yaml` under the target, so `audit-local`
+  read the whole home directory and a repo scan read `node_modules`. It now
+  reads only the scanned files. On a typical workstation `audit-local` went
+  from minutes to about a second and stopped reporting chains through
+  unrelated files.
+- **Plain `mcp.json` servers skipped the server inspector.** Cursor,
+  Windsurf, VS Code (`servers`), and Claude Desktop configs only got the
+  line regexes, so argv-list commands, `trust`, and other structural checks
+  missed them. They now get the same pass as Codex TOML and embedded
+  servers.
+- **Commented JSON was skipped.** The structural MCP, devcontainer
+  lifecycle, and IDE checks used strict `json.loads`, so a JSONC file (with
+  `//` comments or trailing commas, normal in VS Code and devcontainers) was
+  only seen by the line rules and split commands went unflagged. They now
+  share one JSONC-tolerant parser, and a non-object `extensions.json` no
+  longer crashes the scan.
+- **Docs match the tool.** QUICKSTART had PyPI installs, a `-v` flag that does
+  not exist, `@v1` action refs (the release workflow creates `v0` for 0.x),
+  and a Cursor hook in an unsupported format. QUICKSTART, `scan.yml`,
+  `install.sh`, and the admission README are corrected, and QUICKSTART now
+  covers `audit-local`. `tests/test_docs.py` fails if a documented flag,
+  action ref, or Cursor hook example stops matching.
+- **Directory patterns scan the same files on every Python.** On 3.11 and
+  3.12 a trailing `**` (as in `.codex/**`) matched only the directory, so
+  files such as `.codex/config.toml` were never scanned. Matched directories
+  are now walked.
+- **README and ROADMAP no longer claim PyPI or a container image.** The
+  v0.2.0 PyPI upload failed at OIDC and the image job has never built.
+  Install paths now list `install.sh`, a git install, and a local
+  checkout; distribution is rated thin until both are repaired.
 
 - **False positives from a benign-config QA sweep** — `sandbox_bypass` no longer
   flags `auto_approve` config keys (only the instruction form);
@@ -506,6 +497,11 @@ uses [Semantic Versioning](https://semver.org/).
   defined; the assignment now precedes the `--watch` branch.
 - Lint: removed unused `Path` import and dead `cat` local in `correlator.py`;
   renamed ambiguous `l` loop vars in `cli.py`.
+
+### Removed
+
+- **The `sarif` extra.** It installed `sarif-om`, which nothing imports; SARIF
+  output is written with the standard library.
 
 ## [0.2.0] — 2026-06-25
 
@@ -574,6 +570,7 @@ config files.
 - **CI**: matrix tests on Linux + macOS, Python 3.11–3.13, dogfood self-scan.
 - 83 unit/integration tests; OWASP LLM / OWASP MCP / Attack Path Atlas Domain J.
 
-[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/babywyrm/skillseraph/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/babywyrm/skillseraph/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/babywyrm/skillseraph/releases/tag/v0.1.0
