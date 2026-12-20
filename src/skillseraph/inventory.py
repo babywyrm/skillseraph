@@ -8,7 +8,7 @@ shared for fleet audits.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -30,6 +30,7 @@ class McpServer:
     host: str
     env_keys: list[str]
     tools_sha256: str = ""
+    tool_digests: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,8 @@ def _path_labels(target: Path) -> list[tuple[str, str]]:
 
 
 def _server(
-    rel: str, name: str, server: dict[str, object], labels: list[tuple[str, str]], tools_sha256: str,
+    rel: str, name: str, server: dict[str, object], labels: list[tuple[str, str]],
+    tools_sha256: str, tool_digests: dict[str, str],
 ) -> McpServer:
     url = next(
         (v for k in URL_FIELDS if isinstance(v := server.get(k), str) and v.lower().startswith(("http://", "https://"))),
@@ -88,6 +90,7 @@ def _server(
         host=urlparse(url).hostname or "",
         env_keys=sorted(k for k in env if isinstance(k, str)) if isinstance(env, dict) else [],
         tools_sha256=tools_sha256,
+        tool_digests=tool_digests,
     )
 
 
@@ -105,7 +108,10 @@ def build_inventory(result: ScanResult) -> Inventory:
         rel = path.relative_to(result.target).as_posix()
         files.append(rel)
         servers.extend(
-            _server(rel, name, server, labels, result.tool_digests.get((path, name), ""))
+            _server(
+                rel, name, server, labels,
+                result.tool_digests.get((path, name), ""), result.per_tool_digests.get((path, name), {}),
+            )
             for name, server in server_entries(path, content)
         )
         extensions.extend(
@@ -130,7 +136,7 @@ _IDENTITY = {"files": (), "mcp_servers": ("path", "name"), "extensions": ("path"
 _Indexed = dict[str, dict[str, dict[str, object]]]
 
 # Recorded only when --mcp-probe ran; a missing value on either side is not a change.
-_OPTIONAL_FIELDS = {"tools_sha256"}
+_OPTIONAL_FIELDS = {"tools_sha256", "tool_digests"}
 
 
 class InventoryError(ValueError):
@@ -175,10 +181,17 @@ def load_inventory(path: Path) -> _Indexed:
 
 
 def _changed_fields(before: dict[str, object], after: dict[str, object]) -> tuple[str, ...]:
-    return tuple(sorted(
-        f for f in after.keys() | before.keys()
-        if before.get(f) != after.get(f) and not (f in _OPTIONAL_FIELDS and not (before.get(f) and after.get(f)))
-    ))
+    """Changed field names; a dict field names each changed key, as field.key."""
+    changed: list[str] = []
+    for f in after.keys() | before.keys():
+        old, new = before.get(f), after.get(f)
+        if old == new or (f in _OPTIONAL_FIELDS and not (old and new)):
+            continue
+        if isinstance(old, dict) and isinstance(new, dict):
+            changed += [f"{f}.{k}" for k in old.keys() | new.keys() if old.get(k) != new.get(k)]
+        else:
+            changed.append(f)
+    return tuple(sorted(changed))
 
 
 def diff_inventory(old: _Indexed, inventory: Inventory) -> list[Change]:

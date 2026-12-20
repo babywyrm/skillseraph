@@ -324,7 +324,10 @@ skillseraph is designed to run as a gate. See [QUICKSTART.md](QUICKSTART.md) for
   entries. Added or changed entries exit `1` even under `--fail-on none`.
   With `--mcp-probe`, each HTTP MCP server also records `tools_sha256`, a
   digest of its tool names, descriptions, and input schemas (the same digest
-  mcpnuke reports), so a server that swaps its tools shows up as changed. A
+  mcpnuke reports), so a server that swaps its tools shows up as changed.
+  The built-in probe follows `tools/list` pages (up to 20 pages or 1000
+  tools; a longer list gets no digest) and records `tool_digests` per tool
+  name, so the change names the tool, as in `tool_digests.read_file`. A
   run without the probe, or an older inventory, does not count as a change
 
 ### Exit codes

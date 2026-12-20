@@ -42,8 +42,7 @@ Domain J (config & automation).
   Open VSX / Marketplace packages instead of a local snapshot
   (`--save-extension-digests`). Needs per-file comparison and handling for
   extensions whose id differs in meaning between registries.
-- **Deeper MCP live checks** — per-tool drift detail (which tool changed)
-  and `tools/list` pagination, beyond the whole-surface digest.
+
 ### Shipped (previously roadmap items)
 
 - ~~Inline ignores + `.skillseraphignore`~~

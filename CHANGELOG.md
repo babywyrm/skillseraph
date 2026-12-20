@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/).
   `tools/list` or an imported mcpnuke report. `--since` reports a changed
   digest and exits 1, so a server that changes its tools after review is
   caught. A missing digest on either side is not a change.
+- **Per-tool drift** — the built-in probe follows `tools/list` pages, capped
+  at 20 pages or 1000 tools; a list cut short gets no digest. It also
+  records `tool_digests` per tool name, so `--since` names the changed,
+  added, or removed tool (`tool_digests.read_file`).
 
 ## [0.3.0] — 2026-12-19
 
