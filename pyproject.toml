@@ -1,6 +1,6 @@
 [project]
 name = "skillseraph"
-version = "0.3.0"
+version = "0.4.0"
 description = "Agent config security scanner — detects poisoned skills, rules, hooks, and instructions across agentic platforms"
 readme = "README.md"
 license = {text = "MIT"}
