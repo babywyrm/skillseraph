@@ -21,7 +21,17 @@ concurrency:
 
 jobs:
   grype:
-    runs-on: ubuntu-latest
+    # amd64 keeps the bare "grype" name the main ruleset requires.
+    name: ${{ matrix.arch == 'amd64' && 'grype' || format('grype ({0})', matrix.arch) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -43,8 +53,9 @@ jobs:
           only-fixed: "true"
           output-format: sarif
 
+      # One upload: the arm64 scan still gates, but its alerts would duplicate amd64's.
       - name: Upload SARIF
-        if: always() && steps.scan.outputs.sarif != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && matrix.arch == 'amd64' && steps.scan.outputs.sarif != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}
