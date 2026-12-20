@@ -1,19 +1,25 @@
 name: publish
 
-# Publishes skillseraph to PyPI when a version tag is pushed.
+# Releases skillseraph when a version tag is pushed: GitHub Release with the
+# sdist and wheel, a versioned GHCR image tag, and (once enabled) PyPI.
 #
+# PyPI is off until the repository variable PYPI_PUBLISH is "true".
 # Setup (one-time):
 #   1. Go to https://pypi.org/manage/account/publishing/
 #   2. Add a trusted publisher: owner=babywyrm, repo=skillseraph,
 #      workflow=publish.yml, environment=pypi
 #   3. Create a GitHub environment named "pypi" in repo Settings → Environments.
 #      (No secrets needed — uses OIDC trusted publishing.)
+#   4. Set the repository variable PYPI_PUBLISH to "true".
 #
 # Then cut a release (version must match pyproject.toml):
 #   git tag vX.Y.Z && git push origin vX.Y.Z
 #
-# The tag's commit must be on main. After PyPI accepts the upload, the
-# "release" job creates a GitHub Release with auto-generated notes and moves
+# The tag's commit must be on main, and main's CI must have pushed its image
+# (ghcr.io/<repo>:<sha>) before the tag is pushed; the image job only adds the
+# version tag to that already-attested image. After PyPI accepts the upload,
+# or when PyPI is off, the "release" job creates a GitHub Release with
+# auto-generated notes and moves
 # the floating major tag for action consumers. For 0.x that tag is v0
 # (uses: babywyrm/skillseraph@v0). It moves only forward, and never for a
 # prerelease tag.
@@ -76,6 +82,7 @@ jobs:
   publish-pypi:
     name: Publish to PyPI
     needs: build
+    if: vars.PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # OIDC trusted publishing to PyPI
@@ -112,10 +119,34 @@ jobs:
         with:
           subject-path: dist/*
 
+  # ── version tag on main's image (same digest, provenance already attached) ─
+  image:
+    name: Tag release image
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write # add the version tag in GHCR
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag ghcr.io/<repo>:<sha> with the version
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: docker buildx imagetools create --tag "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:$GITHUB_SHA"
+
   # ── GitHub Release + floating major tag ───────────────────────────────────
   release:
     name: GitHub Release
-    needs: [build, publish-pypi, attest]
+    needs: [build, publish-pypi, attest, image]
+    # PyPI is skipped until PYPI_PUBLISH is set; a failed upload still blocks the release.
+    if: >-
+      !cancelled() && needs.attest.result == 'success' && needs.image.result == 'success'
+      && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write   # create GitHub release + update floating tag
