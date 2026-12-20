@@ -30,8 +30,9 @@ gh attestation verify oci://ghcr.io/babywyrm/skillseraph:latest --repo babywyrm/
 ```
 
 PyPI uploads also carry the publish step's attestations, shown on the
-project's PyPI page. The image is scanned for known CVEs on every change
-and weekly; results are in the repository's code scanning alerts.
+project's PyPI page. The image is built, tested, and scanned for known
+CVEs on amd64 and arm64 on every change, and scanned weekly; amd64 results
+are in the repository's code scanning alerts.
 
 ## In scope
 
