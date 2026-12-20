@@ -415,6 +415,8 @@ not emitted on findings.
 `v0.3.0` released. Available via `install.sh`, a git install
 (`uv tool install git+https://github.com/babywyrm/skillseraph`), a local
 checkout, or the container image `ghcr.io/babywyrm/skillseraph:v0.3.0`.
+`:latest` and releases after v0.3.0 run natively on `linux/amd64` and
+`linux/arm64` (Apple Silicon, Graviton); `:v0.3.0` itself is amd64 only.
 PyPI is not published yet. See:
 
 - [CHANGELOG.md](CHANGELOG.md) — release history

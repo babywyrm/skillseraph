@@ -18,6 +18,11 @@ uses [Semantic Versioning](https://semver.org/).
   at 20 pages or 1000 tools; a list cut short gets no digest. It also
   records `tool_digests` per tool name, so `--since` names the changed,
   added, or removed tool (`tool_digests.read_file`).
+- **arm64 container image** — `ghcr.io/babywyrm/skillseraph` is one
+  `linux/amd64` + `linux/arm64` index, so Apple Silicon and Graviton hosts
+  run it natively without `--platform`. Both architectures are built,
+  container-tested, and Grype-gated on every change; the index carries the
+  same provenance attestation. `:v0.3.0` predates this and stays amd64 only.
 
 ## [0.3.0] — 2026-12-19
 
