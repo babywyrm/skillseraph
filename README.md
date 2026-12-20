@@ -51,14 +51,14 @@ your PATH via `uv tool install`. Takes ~10 seconds on a fast connection.
 Pin to a release, or use `main` for unreleased changes:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | SKILLSERAPH_REF=v0.2.0 sh
+curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | SKILLSERAPH_REF=v0.3.0 sh
 ```
 
 ### From git (no clone required)
 
 ```bash
 # Requires uv (https://docs.astral.sh/uv/getting-started/installation/)
-uv tool install git+https://github.com/babywyrm/skillseraph@v0.2.0   # skillseraph on PATH
+uv tool install git+https://github.com/babywyrm/skillseraph@v0.3.0   # skillseraph on PATH
 uvx --from git+https://github.com/babywyrm/skillseraph skillseraph .  # ephemeral run of main
 ```
 
@@ -401,9 +401,10 @@ not emitted on findings.
 
 ## Project status & direction
 
-`v0.2.0` released. Available via `install.sh`, a git install
-(`uv tool install git+https://github.com/babywyrm/skillseraph`), or a local
-checkout. PyPI and the container image are not published yet. See:
+`v0.3.0` released. Available via `install.sh`, a git install
+(`uv tool install git+https://github.com/babywyrm/skillseraph`), a local
+checkout, or the container image `ghcr.io/babywyrm/skillseraph:v0.3.0`.
+PyPI is not published yet. See:
 
 - [CHANGELOG.md](CHANGELOG.md) — release history
 - [ROADMAP.md](ROADMAP.md) — what's planned and current maturity
