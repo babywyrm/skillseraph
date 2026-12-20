@@ -21,7 +21,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -39,6 +39,8 @@ _SEVERITIES = {s.name: s for s in Severity}
 _MAX_IMPORTED = 100
 _MAX_REPORT = 16 * 1024 * 1024
 _EXTERNAL_TIMEOUT = 300.0
+_MAX_PAGES = 20
+_MAX_TOOLS = 1000
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class ProbeOutcome:
     tool_count: int = 0
     unauthenticated_tools_list: bool = False
     tools_sha256: str = ""
+    tool_digests: dict[str, str] = field(default_factory=dict)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -248,15 +251,47 @@ def _probe_target(opener: urllib.request.OpenerDirector, url: str, timeout: floa
         return ProbeOutcome(reachable=True, detail=f"HTTP {status}")
     if reply is None:
         return ProbeOutcome(reachable=False, detail=f"HTTP {status}" if status else "no response")
-    result = reply.get("result")
-    tools = result.get("tools") if isinstance(result, dict) else None
-    if not isinstance(tools, list):
+    tools, complete = _all_tools(opener, url, reply, session, timeout)
+    if tools is None:
         return ProbeOutcome(reachable=True, detail="tools/list")
-    # ponytail: first tools/list page only; follow nextCursor if servers paginate.
     return ProbeOutcome(
-        reachable=True, detail="tools/list", tool_count=len(tools),
-        unauthenticated_tools_list=bool(tools), tools_sha256=tool_surface_digest(tools),
+        reachable=True, detail="tools/list", tool_count=len(tools), unauthenticated_tools_list=bool(tools),
+        tools_sha256=tool_surface_digest(tools) if complete else "",
+        tool_digests=_per_tool_digests(tools) if complete else {},
     )
+
+
+def _all_tools(
+    opener: urllib.request.OpenerDirector, url: str, reply: dict[str, object] | None, session: str, timeout: float,
+) -> tuple[list[object] | None, bool]:
+    """Tools from every tools/list page, starting at *reply*; (None, False) if the first page has none.
+
+    The server picks the cursors, so pages and tools are capped. A list cut
+    short is not complete, and gets no digest: it can neither pass as
+    unchanged nor flag drift.
+    """
+    tools: list[object] = []
+    for page in range(_MAX_PAGES):
+        result = reply.get("result") if reply else None
+        batch = result.get("tools") if isinstance(result, dict) else None
+        if not isinstance(result, dict) or not isinstance(batch, list):
+            return (None, False) if page == 0 else (tools, False)
+        tools.extend(batch)
+        cursor = result.get("nextCursor")
+        if not isinstance(cursor, str) or not cursor:
+            return tools, True
+        if len(tools) >= _MAX_TOOLS or page + 1 == _MAX_PAGES:
+            break
+        message = {"jsonrpc": "2.0", "id": 3 + page, "method": "tools/list", "params": {"cursor": cursor}}
+        reply, _, _ = _rpc(opener, url, message, session, timeout)
+    return tools, False
+
+
+def _per_tool_digests(tools: list[object]) -> dict[str, str]:
+    """Digest per tool name, so drift can name the tool that changed."""
+    return {
+        redact(str(t.get("name", "")))[:100]: tool_surface_digest([t]) for t in tools if isinstance(t, dict)
+    }
 
 
 def probe_endpoint(url: str, *, timeout: float = 5.0, allow_private: bool = False) -> ProbeOutcome:
@@ -416,5 +451,6 @@ def enrich_with_live_probes(
             findings.extend(imported)
         if outcome.tools_sha256:
             result.tool_digests[(ref.path, ref.server_name)] = outcome.tools_sha256
+            result.per_tool_digests[(ref.path, ref.server_name)] = outcome.tool_digests
         findings.extend(findings_from_probe(ref, outcome))
     return findings
