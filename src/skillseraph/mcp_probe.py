@@ -9,6 +9,7 @@ answer that changes between check and connect cannot redirect the probe.
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -53,6 +54,7 @@ class ProbeOutcome:
     detail: str
     tool_count: int = 0
     unauthenticated_tools_list: bool = False
+    tools_sha256: str = ""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -176,6 +178,24 @@ def blocked_reason(url: str) -> str | None:
     return error or private
 
 
+def tool_surface_digest(tools: list[object]) -> str:
+    """SHA-256 over tool names, descriptions, and input schemas, independent of order.
+
+    Same canonical form as mcpnuke's tool-surface hash, so digests from either
+    tool compare. A changed description or schema is the rug-pull signal.
+    """
+    entries = [t for t in tools if isinstance(t, dict)]
+    canonical = json.dumps(
+        [
+            {"name": str(t.get("name", "")), "description": str(t.get("description", "")),
+             "inputSchema": t.get("inputSchema", {})}
+            for t in sorted(entries, key=lambda t: str(t.get("name", "")))
+        ],
+        sort_keys=True,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _parse_body(body: bytes, content_type: str) -> dict[str, object] | None:
     texts = [body.decode("utf-8", errors="replace")]
     if "text/event-stream" in content_type:
@@ -230,8 +250,13 @@ def _probe_target(opener: urllib.request.OpenerDirector, url: str, timeout: floa
         return ProbeOutcome(reachable=False, detail=f"HTTP {status}" if status else "no response")
     result = reply.get("result")
     tools = result.get("tools") if isinstance(result, dict) else None
-    count = len(tools) if isinstance(tools, list) else 0
-    return ProbeOutcome(reachable=True, detail="tools/list", tool_count=count, unauthenticated_tools_list=count > 0)
+    if not isinstance(tools, list):
+        return ProbeOutcome(reachable=True, detail="tools/list")
+    # ponytail: first tools/list page only; follow nextCursor if servers paginate.
+    return ProbeOutcome(
+        reachable=True, detail="tools/list", tool_count=len(tools),
+        unauthenticated_tools_list=bool(tools), tools_sha256=tool_surface_digest(tools),
+    )
 
 
 def probe_endpoint(url: str, *, timeout: float = 5.0, allow_private: bool = False) -> ProbeOutcome:
@@ -311,11 +336,14 @@ def _mcpnuke_outcome(ref: McpEndpointRef, targets: list[object]) -> tuple[ProbeO
     if inventory.get("transport") in {None, "none"}:
         return ProbeOutcome(reachable=False, detail="mcpnuke found no MCP endpoint"), []
     tools = inventory.get("tools")
-    count = tools.get("count") if isinstance(tools, dict) else 0
+    tools = tools if isinstance(tools, dict) else {}
+    count = tools.get("count")
     count = count if isinstance(count, int) else 0
+    digest = str(tools.get("sha256", ""))
     outcome = ProbeOutcome(
         reachable=True, detail="mcpnuke", tool_count=count,
         unauthenticated_tools_list=count > 0 and inventory.get("authenticated") is not True,
+        tools_sha256=digest if re.fullmatch(r"[0-9a-f]{64}", digest) else "",
     )
     raw = target.get("findings")
     items = [f for f in raw if isinstance(f, dict)][:_MAX_IMPORTED] if isinstance(raw, list) else []
@@ -339,6 +367,7 @@ def _external_outcome(ref: McpEndpointRef, command: list[str], timeout: float) -
         detail="external probe",
         tool_count=count,
         unauthenticated_tools_list=count > 0,
+        tools_sha256=tool_surface_digest(tools) if isinstance(tools, list) else "",
     ), []
 
 
@@ -371,7 +400,7 @@ def enrich_with_live_probes(
     timeout: float = 5.0,
     allow_private: bool = False,
 ) -> list[Finding]:
-    """Live findings for each HTTP MCP endpoint in *result*.
+    """Live findings for each HTTP MCP endpoint in *result*; records tool digests on it.
 
     *timeout* bounds each built-in HTTP request. An external *command* is a
     full scanner run, so it gets five minutes per endpoint instead.
@@ -385,5 +414,7 @@ def enrich_with_live_probes(
         else:
             outcome, imported = _external_outcome(ref, command, _EXTERNAL_TIMEOUT)
             findings.extend(imported)
+        if outcome.tools_sha256:
+            result.tool_digests[(ref.path, ref.server_name)] = outcome.tools_sha256
         findings.extend(findings_from_probe(ref, outcome))
     return findings

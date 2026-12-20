@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Tool-surface drift** — with `--mcp-probe`, `--inventory` records
+  `tools_sha256` for each HTTP MCP server: a digest of tool names,
+  descriptions, and input schemas in mcpnuke's canonical form, taken from
+  `tools/list` or an imported mcpnuke report. `--since` reports a changed
+  digest and exits 1, so a server that changes its tools after review is
+  caught. A missing digest on either side is not a change.
+
 ## [0.3.0] — 2026-12-19
 
 ### Added

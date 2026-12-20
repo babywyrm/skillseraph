@@ -148,6 +148,10 @@ skillseraph audit-local --inventory inventory.json --fail-on none
 # Later: show what was added or changed since, exit 1 if anything was
 skillseraph audit-local --since inventory.json --fail-on none
 
+# Record live MCP tool digests, then exit 1 if a server's tools change (rug pull)
+skillseraph . --mcp-probe --inventory mcp-tools.json --fail-on none
+skillseraph . --mcp-probe --since mcp-tools.json --fail-on none
+
 # Check a contributed rule file against its own examples (see CONTRIBUTING.md)
 skillseraph rules-test my-rules.yaml
 
@@ -317,7 +321,11 @@ skillseraph is designed to run as a gate. See [QUICKSTART.md](QUICKSTART.md) for
   with any target and does not change the exit code
 - **Surface changes** — `--since FILE` compares the run against an earlier
   `--inventory` file and prints added (`+`), changed (`~`), and removed (`-`)
-  entries. Added or changed entries exit `1` even under `--fail-on none`
+  entries. Added or changed entries exit `1` even under `--fail-on none`.
+  With `--mcp-probe`, each HTTP MCP server also records `tools_sha256`, a
+  digest of its tool names, descriptions, and input schemas (the same digest
+  mcpnuke reports), so a server that swaps its tools shows up as changed. A
+  run without the probe, or an older inventory, does not count as a change
 
 ### Exit codes
 
