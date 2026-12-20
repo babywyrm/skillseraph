@@ -103,6 +103,8 @@ class ScanResult:
     platforms_detected: list[Platform] = field(default_factory=list)
     exceptions: list[AcceptedException] = field(default_factory=list)
     scanned_paths: list[Path] = field(default_factory=list)
+    # Live tool-surface digests by (config path, server name), set by --mcp-probe.
+    tool_digests: dict[tuple[Path, str], str] = field(default_factory=dict)
 
     @property
     def critical_count(self) -> int:

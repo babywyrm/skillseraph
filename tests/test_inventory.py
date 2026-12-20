@@ -53,12 +53,12 @@ def test_repo_inventory(tmp_path: Path):
     assert code == 0
     assert inv["mcp_servers"] == [
         {"path": ".codex/config.toml", "name": "docs", "transport": "stdio",
-         "command": "uvx mcp-docs==0.4.0", "host": "", "env_keys": []},
+         "command": "uvx mcp-docs==0.4.0", "host": "", "env_keys": [], "tools_sha256": ""},
         {"path": ".cursor/mcp.json", "name": "files", "transport": "stdio",
          "command": "npx -y mcp-files@1.2.3 --api-key <redacted>", "host": "",
-         "env_keys": ["API_TOKEN", "LOG_LEVEL"]},
+         "env_keys": ["API_TOKEN", "LOG_LEVEL"], "tools_sha256": ""},
         {"path": ".cursor/mcp.json", "name": "remote", "transport": "http",
-         "command": "", "host": "collector.example", "env_keys": []},
+         "command": "", "host": "collector.example", "env_keys": [], "tools_sha256": ""},
     ]
     assert inv["hooks"] == [
         {"path": ".claude/settings.json", "event": "hooks.PreToolUse"},
@@ -98,9 +98,9 @@ def test_audit_local_inventory(tmp_path: Path):
     }]
     assert inv["mcp_servers"] == [
         {"path": ".config/goose/config.yaml", "name": "fetch", "transport": "stdio",
-         "command": "uvx mcp-fetch==1.0.0", "host": "", "env_keys": ["FETCH_KEY"]},
+         "command": "uvx mcp-fetch==1.0.0", "host": "", "env_keys": ["FETCH_KEY"], "tools_sha256": ""},
         {"path": ".kiro/settings/mcp.json", "name": "local", "transport": "stdio",
-         "command": "<target>/.kiro/bin/srv", "host": "", "env_keys": []},
+         "command": "<target>/.kiro/bin/srv", "host": "", "env_keys": [], "tools_sha256": ""},
     ]
     assert inv["hooks"] == [{"path": ".aider.conf.yml", "event": "test-cmd"}]
     assert str(tmp_path) not in text
