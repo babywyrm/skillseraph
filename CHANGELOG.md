@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-20
+
 ### Added
 
 - **Tool-surface drift** — with `--mcp-probe`, `--inventory` records
@@ -22,7 +24,7 @@ uses [Semantic Versioning](https://semver.org/).
   `linux/amd64` + `linux/arm64` index, so Apple Silicon and Graviton hosts
   run it natively without `--platform`. Both architectures are built,
   container-tested, and Grype-gated on every change; the index carries the
-  same provenance attestation. `:v0.3.0` predates this and stays amd64 only.
+  same provenance attestation. `:v0.3.0` and older stay amd64 only.
 
 ## [0.3.0] — 2026-12-19
 
@@ -588,7 +590,8 @@ config files.
 - **CI**: matrix tests on Linux + macOS, Python 3.11–3.13, dogfood self-scan.
 - 83 unit/integration tests; OWASP LLM / OWASP MCP / Attack Path Atlas Domain J.
 
-[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/babywyrm/skillseraph/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/babywyrm/skillseraph/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/babywyrm/skillseraph/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/babywyrm/skillseraph/releases/tag/v0.1.0

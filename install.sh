@@ -18,7 +18,7 @@
 set -eu
 
 REPO="https://github.com/babywyrm/skillseraph"
-GIT_REF="${SKILLSERAPH_REF:-v0}"   # latest release; SKILLSERAPH_REF=v0.3.0 pins, =main tracks dev
+GIT_REF="${SKILLSERAPH_REF:-v0}"   # latest release; SKILLSERAPH_REF=v0.4.0 pins, =main tracks dev
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 

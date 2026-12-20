@@ -51,14 +51,14 @@ your PATH via `uv tool install`. Takes ~10 seconds on a fast connection.
 Pin to a release, or use `main` for unreleased changes:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | SKILLSERAPH_REF=v0.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | SKILLSERAPH_REF=v0.4.0 sh
 ```
 
 ### From git (no clone required)
 
 ```bash
 # Requires uv (https://docs.astral.sh/uv/getting-started/installation/)
-uv tool install git+https://github.com/babywyrm/skillseraph@v0.3.0   # skillseraph on PATH
+uv tool install git+https://github.com/babywyrm/skillseraph@v0.4.0   # skillseraph on PATH
 uvx --from git+https://github.com/babywyrm/skillseraph skillseraph .  # ephemeral run of main
 ```
 
@@ -412,11 +412,11 @@ not emitted on findings.
 
 ## Project status & direction
 
-`v0.3.0` released. Available via `install.sh`, a git install
+`v0.4.0` released. Available via `install.sh`, a git install
 (`uv tool install git+https://github.com/babywyrm/skillseraph`), a local
-checkout, or the container image `ghcr.io/babywyrm/skillseraph:v0.3.0`.
-`:latest` and releases after v0.3.0 run natively on `linux/amd64` and
-`linux/arm64` (Apple Silicon, Graviton); `:v0.3.0` itself is amd64 only.
+checkout, or the container image `ghcr.io/babywyrm/skillseraph:v0.4.0`.
+From v0.4.0 the image runs natively on `linux/amd64` and `linux/arm64`
+(Apple Silicon, Graviton); `:v0.3.0` and older are amd64 only.
 PyPI is not published yet. See:
 
 - [CHANGELOG.md](CHANGELOG.md) — release history
