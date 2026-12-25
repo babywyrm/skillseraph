@@ -1,6 +1,6 @@
 [project]
 name = "skillseraph"
-version = "0.4.0"
+version = "0.4.1"
 description = "Agent config security scanner — detects poisoned skills, rules, hooks, and instructions across agentic platforms"
 readme = "README.md"
 license = {text = "MIT"}
@@ -17,7 +17,7 @@ classifiers = [
 dependencies = [
     "click>=8.1",
     "rich>=13.0",
-    "pyyaml>=6.0",
+    "pyyaml>=6.0.5",
 ]
 
 [project.optional-dependencies]
