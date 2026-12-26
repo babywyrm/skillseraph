@@ -10,18 +10,18 @@ Linux and macOS only.
 skillseraph runs on `uv`. It is not on PyPI yet.
 
 ```bash
-# Installs uv if missing, then skillseraph from the v0.4.0 tag
-SKILLSERAPH_REF=v0.4.0 curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | sh
+# Installs uv if missing, then skillseraph from the v0.4.1 tag
+SKILLSERAPH_REF=v0.4.1 curl -fsSL https://raw.githubusercontent.com/babywyrm/skillseraph/main/install.sh | sh
 
 # Or, with uv already installed
-uv tool install git+https://github.com/babywyrm/skillseraph@v0.4.0
+uv tool install git+https://github.com/babywyrm/skillseraph@v0.4.1
 
 # Or run once without installing
-uvx --from git+https://github.com/babywyrm/skillseraph@v0.4.0 skillseraph .
+uvx --from git+https://github.com/babywyrm/skillseraph@v0.4.1 skillseraph .
 ```
 
 Without `SKILLSERAPH_REF`, `install.sh` installs `main`. Features listed under
-`[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) are on `main` and not in `v0.4.0`.
+`[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) are on `main` and not in `v0.4.1`.
 
 From source:
 
@@ -208,7 +208,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
       - run: |
-          uvx --from git+https://github.com/babywyrm/skillseraph@v0.4.0 skillseraph . \
+          uvx --from git+https://github.com/babywyrm/skillseraph@v0.4.1 skillseraph . \
             --fail-on high \
             --sarif skillseraph.sarif \
             --json-out skillseraph.json
@@ -241,7 +241,7 @@ into its own environment:
 ```yaml
 repos:
   - repo: https://github.com/babywyrm/skillseraph
-    rev: v0.4.0
+    rev: v0.4.1
     hooks:
       - id: skillseraph
         args: ["--fail-on", "high", "--quiet"]

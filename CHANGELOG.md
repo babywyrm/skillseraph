@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-25
+
+### Security
+
+- **PyYAML 6.0.5 or newer** — PyYAML 6.0.5 fixes CVE-2026-142207, where
+  `yaml.safe_load` spends unbounded CPU on long base-60 integers; it now
+  stops at 1000 places. skillseraph parses YAML from the repos it scans, so
+  a hostile file could stall a scan. The dependency floor is now
+  `pyyaml>=6.0.5`, and the `:v0.4.1` image ships it (`:v0.4.0` has 6.0.4).
+
 ## [0.4.0] — 2026-12-20
 
 ### Added
@@ -590,7 +600,8 @@ config files.
 - **CI**: matrix tests on Linux + macOS, Python 3.11–3.13, dogfood self-scan.
 - 83 unit/integration tests; OWASP LLM / OWASP MCP / Attack Path Atlas Domain J.
 
-[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/babywyrm/skillseraph/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/babywyrm/skillseraph/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/babywyrm/skillseraph/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/babywyrm/skillseraph/compare/v0.1.0...v0.2.0

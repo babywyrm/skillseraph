@@ -25,7 +25,7 @@ Release files (from v0.3.0) and the container image carry signed build
 provenance from this repository's workflows. Check it with the GitHub CLI:
 
 ```bash
-gh attestation verify skillseraph-0.4.0-py3-none-any.whl --repo babywyrm/skillseraph
+gh attestation verify skillseraph-0.4.1-py3-none-any.whl --repo babywyrm/skillseraph
 gh attestation verify oci://ghcr.io/babywyrm/skillseraph:latest --repo babywyrm/skillseraph
 ```
 
