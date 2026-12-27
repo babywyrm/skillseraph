@@ -148,6 +148,13 @@ def bare_url(url: str) -> str:
     return f"{parsed.scheme}://{host}{port}{parsed.path}"
 
 
+def _host_error(host: str) -> str | None:
+    """Refuse hosts no DNS name can contain; some getaddrinfo builds stop at a NUL and resolve a prefix."""
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in host):
+        return "host contains a control character or space"
+    return None
+
+
 def _resolve(url: str) -> tuple[str, str | None, str | None]:
     """(first resolved address, why the URL cannot be probed, why it needs --mcp-probe-allow-private).
 
@@ -158,6 +165,8 @@ def _resolve(url: str) -> tuple[str, str | None, str | None]:
     host = parsed.hostname
     if parsed.scheme not in {"http", "https"} or not host:
         return "", "not an http(s) URL with a host", None
+    if error := _host_error(host):
+        return "", error, None
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
@@ -444,7 +453,7 @@ def enrich_with_live_probes(
     for ref in collect_http_mcp_urls(result):
         if not command:
             outcome = probe_endpoint(ref.url, timeout=timeout, allow_private=allow_private)
-        elif not allow_private and (reason := blocked_reason(ref.url)):
+        elif reason := (_host_error(urlparse(ref.url).hostname or "") if allow_private else blocked_reason(ref.url)):
             outcome = ProbeOutcome(reachable=False, detail=f"not probed: {reason}")
         else:
             outcome, imported = _external_outcome(ref, command, _EXTERNAL_TIMEOUT)

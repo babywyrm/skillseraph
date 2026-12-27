@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **MCP probe refuses hosts with control characters** — on CPython builds
+  affected by CVE-2026-116566, `getaddrinfo` stops at a NUL byte, so
+  `http://example.com\0.internal/mcp` was dialed as `example.com`. The
+  address check still held, but the dialed host differed from the
+  configured one. `--mcp-probe` now refuses any host with a control
+  character or space before resolving it, including URLs handed to
+  `--mcp-probe-cmd` under `--mcp-probe-allow-private`.
+
 ## [0.4.1] — 2026-12-25
 
 ### Security
