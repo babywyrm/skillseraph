@@ -126,6 +126,11 @@ skillseraph . --mcp-probe --mcp-probe-cmd "mcpnuke --targets {url} --json {json}
 skillseraph audit-local --save-extension-digests known-good-extensions.json
 skillseraph audit-local --extension-integrity known-good-extensions.json --fail-on high
 
+# Compare installed extensions file by file with the package their editor's
+# registry serves (VS Code: Marketplace; Cursor: Cursor gallery, then Open VSX;
+# Windsurf: Open VSX). Sends extension ids and versions to those registries.
+skillseraph audit-local --verify-extensions --fail-on high
+
 # Flag installed extensions from any publisher outside your trusted allowlist
 skillseraph audit-local --allow-extension-publisher microsoft --allow-extension-publisher ms-python
 

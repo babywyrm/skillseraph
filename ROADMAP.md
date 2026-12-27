@@ -38,10 +38,11 @@ Domain J (config & automation).
 
 ## Horizon
 
-- **Marketplace extension digests** — check installed extensions against
-  Open VSX / Marketplace packages instead of a local snapshot
-  (`--save-extension-digests`). Needs per-file comparison and handling for
-  extensions whose id differs in meaning between registries.
+- **Registry signatures for extensions** — `--verify-extensions` compares
+  installed files with the registry package and checks Open VSX's SHA-256.
+  Verifying the publisher signatures (Open VSX `.sigzip`, Marketplace
+  signing) would also prove who built the package; ed25519 needs a crypto
+  dependency the project does not carry yet.
 
 ### Shipped (previously roadmap items)
 
@@ -73,6 +74,7 @@ Domain J (config & automation).
 - ~~Org-wide scanning (`audit-org`, `--org` + `gh`)~~
 - ~~MCP config live cross-check (`--mcp-probe`, `--mcp-probe-cmd`)~~
 - ~~Extension integrity manifest (`--extension-integrity`)~~
+- ~~Registry comparison for installed extensions (`--verify-extensions`)~~
 
 ---
 

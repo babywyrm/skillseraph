@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`--verify-extensions`** — on `audit-local`, compare each installed
+  extension file by file with the package its editor's registry serves:
+  the Visual Studio Marketplace for VS Code, Cursor's gallery and then Open
+  VSX for Cursor, and Open VSX for Windsurf. One id and version can be
+  different code on two registries, so each editor is checked only against
+  its own sources. Files the editor writes at install (`.vsixmanifest`,
+  signature files, `__metadata` in `package.json`) are ignored. Changed or
+  added files, symlinks included, are `ext_registry_mismatch` (high); an
+  extension no source serves is `ext_registry_unverified` (low); files
+  missing from disk are `ext_registry_missing_files` (info). Open VSX
+  packages must match the published SHA-256. Downloads are HTTPS only,
+  capped at 256 MiB and 50,000 entries, and hashed from the archive without
+  extracting it.
+
 ### Security
 
 - **MCP probe refuses hosts with control characters** — on CPython builds
