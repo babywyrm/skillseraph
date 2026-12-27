@@ -74,8 +74,8 @@ def digest_extension_tree(ext_dir: Path) -> str:
     return digest.hexdigest()
 
 
-def _installed(extensions_root: Path) -> Iterator[tuple[str, Path]]:
-    """(extension id, package.json path) for each extension under *extensions_root*."""
+def installed_extensions(extensions_root: Path) -> Iterator[tuple[str, str, Path]]:
+    """(extension id, version, package.json path) for each extension under *extensions_root*."""
     if not extensions_root.is_dir():
         return
     for manifest_path in sorted(extensions_root.glob("*/package.json")):
@@ -84,14 +84,14 @@ def _installed(extensions_root: Path) -> Iterator[tuple[str, Path]]:
         except OSError:
             continue
         if entries := extension_entries(manifest_path, content):
-            yield entries[0][0], manifest_path
+            yield entries[0][0], entries[0][1], manifest_path
 
 
 def snapshot_extension_digests(home: Path) -> DigestManifest:
     """Digest every extension installed under *home*'s editor extension roots."""
     digests: dict[str, set[str]] = {}
     for rel in EXTENSION_ROOTS:
-        for ext_id, manifest_path in _installed(home / rel):
+        for ext_id, _, manifest_path in installed_extensions(home / rel):
             digests.setdefault(ext_id, set()).add(digest_extension_tree(manifest_path.parent))
     return DigestManifest(extensions={k: frozenset(v) for k, v in digests.items()})
 
@@ -101,7 +101,7 @@ def scan_installed_extension_digests(
     manifest: DigestManifest,
 ) -> list[IntegrityMismatch]:
     mismatches: list[IntegrityMismatch] = []
-    for ext_id, manifest_path in _installed(extensions_root):
+    for ext_id, _, manifest_path in installed_extensions(extensions_root):
         expected = manifest.extensions.get(ext_id)
         if expected is None:
             continue

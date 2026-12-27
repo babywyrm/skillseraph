@@ -72,6 +72,7 @@ class _Command(click.Command):
 @click.option("--mcp-probe-allow-private", is_flag=True, help="Let --mcp-probe reach loopback, private, and link-local addresses (local labs only)")
 @click.option("--extension-integrity", type=click.Path(exists=True, dir_okay=False), help="JSON digest manifest for installed extensions (audit-local only)")
 @click.option("--save-extension-digests", type=click.Path(dir_okay=False), help="Write a digest manifest of installed extensions for later --extension-integrity runs and exit 0 (audit-local only)")
+@click.option("--verify-extensions", is_flag=True, help="Compare installed extensions file by file with their Open VSX (Cursor, Windsurf) or Marketplace (VS Code) package; sends extension ids and versions to those registries (audit-local only)")
 @click.option("--parent", type=click.Path(exists=True, file_okay=False), help="Parent directory of repo checkouts for audit-org")
 @click.option("--org", help="GitHub organization to clone and scan (requires gh and --workspace)")
 @click.option("--workspace", type=click.Path(), help="Directory for org repo checkouts when using --org")
@@ -107,6 +108,7 @@ def main(
     mcp_probe_allow_private: bool,
     extension_integrity: str | None,
     save_extension_digests: str | None,
+    verify_extensions: bool,
     parent: str | None,
     org: str | None,
     workspace: str | None,
@@ -141,7 +143,7 @@ def main(
     _validate_flags(audit_local, audit_org, watch, {
         "--parent": parent, "--org": org, "--workspace": workspace,
         "--extension-integrity": extension_integrity, "--save-extension-digests": save_extension_digests,
-        "--mcp-probe": mcp_probe,
+        "--verify-extensions": verify_extensions, "--mcp-probe": mcp_probe,
         "--mcp-probe-cmd": mcp_probe_cmd, "--mcp-probe-allow-private": mcp_probe_allow_private,
         "--json-out": json_out, "--sarif": sarif, "--inventory": inventory, "--since": since,
         "--baseline": baseline, "--save-baseline": save_baseline, "--generate-policy": generate_policy,
@@ -184,6 +186,7 @@ def main(
     _add_live_findings(
         result, target_path, mcp_probe=mcp_probe, probe_cmd=probe_cmd,
         allow_private=mcp_probe_allow_private, extension_integrity=extension_integrity,
+        verify_extensions=verify_extensions,
     )
     if correlate:
         from .correlator import correlate as run_correlate
@@ -200,6 +203,7 @@ def main(
 
 
 _ORG_ONLY = ("--parent", "--org", "--workspace")
+_LOCAL_ONLY = ("--extension-integrity", "--save-extension-digests", "--verify-extensions")
 _PROBE_OPTIONS = ("--mcp-probe-cmd", "--mcp-probe-allow-private")
 _ORG_UNSUPPORTED = (
     "--sarif", "--inventory", "--since", "--baseline", "--save-baseline", "--generate-policy",
@@ -221,7 +225,7 @@ def _validate_flags(audit_local: bool, audit_org: bool, watch: bool, flags: dict
     if not audit_org:
         _reject("only audit-org takes", _pick(flags, _ORG_ONLY))
     if not audit_local:
-        _reject("only audit-local takes", _pick(flags, ("--extension-integrity", "--save-extension-digests")))
+        _reject("only audit-local takes", _pick(flags, _LOCAL_ONLY))
     if not flags["--mcp-probe"]:
         _reject("--mcp-probe is required for", _pick(flags, _PROBE_OPTIONS))
     if audit_org:
@@ -332,6 +336,7 @@ def _add_live_findings(
     probe_cmd: list[str] | None,
     allow_private: bool,
     extension_integrity: str | None,
+    verify_extensions: bool,
 ) -> None:
     if mcp_probe:
         from .mcp_probe import enrich_with_live_probes
@@ -350,6 +355,10 @@ def _add_live_findings(
             ext_root = target_path / rel
             if ext_root.is_dir():
                 result.findings.extend(findings_from_integrity(scan_installed_extension_digests(ext_root, manifest)))
+    if verify_extensions:
+        from .extension_registry import findings_from_registry, verify_installed_extensions
+
+        result.findings.extend(findings_from_registry(verify_installed_extensions(target_path)))
 
 
 def _filter_confidence(result: ScanResult, min_confidence: str) -> None:
