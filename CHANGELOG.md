@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-27
+
 ### Added
 
 - **`--verify-extensions`** — on `audit-local`, compare each installed
@@ -626,7 +628,8 @@ config files.
 - **CI**: matrix tests on Linux + macOS, Python 3.11–3.13, dogfood self-scan.
 - 83 unit/integration tests; OWASP LLM / OWASP MCP / Attack Path Atlas Domain J.
 
-[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/babywyrm/skillseraph/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/babywyrm/skillseraph/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/babywyrm/skillseraph/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/babywyrm/skillseraph/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/babywyrm/skillseraph/compare/v0.2.0...v0.3.0
