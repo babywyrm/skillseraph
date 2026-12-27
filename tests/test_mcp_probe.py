@@ -369,3 +369,15 @@ def test_since_names_the_changed_tool(tmp_path: Path) -> None:
     assert code == 1
     assert "tool_digests.read_file" in output
     assert "tool_digests.add" not in output
+
+
+@pytest.mark.parametrize("host", ["localhost\x00.example.com", "example.com\x00", "exa\x01mple.com", "exa mple.com", "a\x7fb.com"])
+def test_probe_refuses_hosts_with_control_characters(host: str) -> None:
+    # getaddrinfo stops at a NUL on some Pythons (CVE-2026-116566), so the dialed
+    # host would differ from the configured one; refuse before any lookup.
+    from skillseraph.mcp_probe import blocked_reason
+
+    reason = blocked_reason(f"http://{host}/mcp")
+    assert reason is not None and "control character or space" in reason
+    outcome = probe_endpoint(f"http://{host}/mcp", timeout=1.0, allow_private=True)
+    assert not outcome.reachable and "control character or space" in outcome.detail

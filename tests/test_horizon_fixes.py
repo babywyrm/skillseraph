@@ -389,6 +389,19 @@ def test_external_probe_respects_private_block(tmp_path: Path) -> None:
     assert "mcp_live_unreachable" in checks
 
 
+def test_external_probe_refuses_control_character_host_even_when_private_allowed(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".cursor").mkdir(parents=True)
+    (repo / ".cursor/mcp.json").write_text(json.dumps({"mcpServers": {"r": {"url": "http://example.com\x00.internal/mcp"}}}))
+    marker = tmp_path / "ran"
+    out = tmp_path / "r.json"
+    CliRunner().invoke(main, [str(repo), "--mcp-probe", "--mcp-probe-allow-private", "--mcp-probe-cmd",
+                              f"touch {marker}", "-q", "-j", str(out), "--fail-on", "none"])
+    assert not marker.exists()
+    details = [f["detail"] for f in json.loads(out.read_text())["findings"] if f["check"] == "mcp_live_unreachable"]
+    assert details and "control character or space" in details[0]
+
+
 # probe speaks the MCP Streamable HTTP handshake
 
 def test_probe_strips_embedded_credentials_before_sending() -> None:
